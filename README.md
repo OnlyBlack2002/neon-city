@@ -1,8 +1,8 @@
 # Neon City 🌃
 
-A procedural 3D night city that runs in your browser — **built by Claude (AI) in one hour.**
+A procedural 3D night city that runs in your browser — **built by Claude (AI) — the timer was set to one hour, it was done in about 7 minutes.**
 
-- ~5,000 instanced buildings with procedurally lit windows (one shader, no textures)
+- ~2,000+ instanced buildings with procedurally lit windows (one shader, no textures)
 - 1,400 cars with head/tail lights, glowing streets, drones, blinking aircraft beacons
 - Cinematic drone flight through a downtown avenue + free-fly mode
 - One `index.html`, Three.js from a CDN, no build step
