@@ -14,7 +14,9 @@
   #start h1 { font-size: clamp(32px, 6vw, 72px); margin: 0 0 10px; letter-spacing: -1px; text-shadow: 0 0 30px #5bd6ff; }
   #start p { opacity: .8; margin: 4px; }
   #start .btn { margin-top: 22px; padding: 12px 26px; border: 2px solid #5bd6ff; border-radius: 999px; font-weight: 800; letter-spacing: 2px; box-shadow: 0 0 30px rgba(91,214,255,.45); }
-  .capture #hud, .capture #title, .capture #start { display: none !important; }
+  .capture #hud, .capture #title, .capture #start, .clean #hud, .clean #title { display: none !important; }
+  #fps { opacity: .6; }
+  @media (pointer: coarse) { #hud { font-size: 11px; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -25,8 +27,8 @@
 </head>
 <body>
 <div id="title">NEON CITY</div>
-<div id="start"><h1>NEON CITY</h1><p>A procedural 3D city, built by AI (Claude).</p><p>Watch the cinematic flight, or take control.</p><div class="btn">CLICK TO FLY</div></div>
-<div id="hud"><b>C</b> cinematic / free fly &nbsp;·&nbsp; <b>WASD</b> move &nbsp;·&nbsp; <b>Mouse</b> look &nbsp;·&nbsp; <b>Shift</b> boost &nbsp;·&nbsp; <b>Space/Ctrl</b> up/down</div>
+<div id="start"><h1>NEON CITY</h1><p>A procedural 3D city, built by AI (Claude).</p><p>Watch the cinematic flight, or take control (press C / double-tap).</p><p style="opacity:.55;font-size:13px">Headphones on: rain, thunder and a synth score are generated live in your browser.</p><div class="btn">ENTER THE CITY</div></div>
+<div id="hud"><b>C</b> cinematic / free fly · <b>WASD</b> move · <b>Mouse</b> look · <b>Shift</b> boost · <b>Space/Ctrl</b> up/down<br><b>M</b> sound · <b>R</b> rain · <b>H</b> hide UI &nbsp; <span id="fps"></span></div>
 <script type="module">
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -565,12 +567,60 @@ function fly(dt) {
   camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
   const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), r = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
   const acc = new THREE.Vector3(); const sp = keys.ShiftLeft || keys.ShiftRight ? 260 : 70;
-  if (keys.KeyW) acc.add(f); if (keys.KeyS) acc.sub(f); if (keys.KeyD) acc.add(r); if (keys.KeyA) acc.sub(r);
+  if (keys.KeyW || touchFwd) acc.add(f); if (keys.KeyS) acc.sub(f); if (keys.KeyD) acc.add(r); if (keys.KeyA) acc.sub(r);
   if (keys.Space) acc.y += 1; if (keys.ControlLeft) acc.y -= 1;
   if (acc.lengthSq()) acc.normalize().multiplyScalar(sp);
   vel.lerp(acc, Math.min(1, dt * 4)); camera.position.addScaledVector(vel, dt);
   camera.position.y = Math.max(2.5, camera.position.y);
 }
+
+// ---------------- sound: everything synthesised live with WebAudio (no audio files) ----------------
+const audio = { ctx: null, on: false, master: null };
+function startAudio() {
+  if (audio.ctx) return;
+  const ctx = new (window.AudioContext || window.webkitAudioContext)(); audio.ctx = ctx;
+  const master = ctx.createGain(); master.gain.value = 0.0; master.connect(ctx.destination); audio.master = master;
+  const noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate); const d = noiseBuf.getChannelData(0);
+  let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; d[i] = w; }
+  const brownBuf = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate); const bd = brownBuf.getChannelData(0);
+  for (let i = 0; i < bd.length; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; bd[i] = last * 3.5; }
+  const loop = (buf) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s; };
+  // rain: band-passed white noise
+  const rainSrc = loop(noiseBuf), rainF = ctx.createBiquadFilter(); rainF.type = "bandpass"; rainF.frequency.value = 2600; rainF.Q.value = 0.4;
+  const rainG = ctx.createGain(); rainG.gain.value = 0.22; rainSrc.connect(rainF).connect(rainG).connect(master); audio.rainG = rainG;
+  // city hum: low brown noise
+  const hum = loop(brownBuf), humF = ctx.createBiquadFilter(); humF.type = "lowpass"; humF.frequency.value = 220;
+  const humG = ctx.createGain(); humG.gain.value = 0.35; hum.connect(humF).connect(humG).connect(master);
+  // synth pad: slow minor chords, detuned saws through a lowpass
+  const padF = ctx.createBiquadFilter(); padF.type = "lowpass"; padF.frequency.value = 900; padF.Q.value = 2;
+  const padG = ctx.createGain(); padG.gain.value = 0.05; padF.connect(padG).connect(master);
+  const chords = [[220, 261.6, 329.6], [174.6, 220, 261.6], [196, 246.9, 293.7], [164.8, 196, 246.9]];
+  const voices = [];
+  for (let v = 0; v < 6; v++) { const o = ctx.createOscillator(); o.type = "sawtooth"; o.detune.value = (v % 2 ? 7 : -7); const g = ctx.createGain(); g.gain.value = 0.33; o.connect(g).connect(padF); o.start(); voices.push(o); }
+  let ci = 0; const nextChord = () => { const c = chords[ci++ % chords.length]; voices.forEach((o, v) => o.frequency.setTargetAtTime(c[v % 3] * (v < 3 ? 1 : 0.5), ctx.currentTime, 1.2)); };
+  nextChord(); setInterval(nextChord, 6000);
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.07; const lfoG = ctx.createGain(); lfoG.gain.value = 450; lfo.connect(lfoG).connect(padF.frequency); lfo.start();
+  audio.thunder = () => { const s = ctx.createBufferSource(); s.buffer = brownBuf; const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 160;
+    const g = ctx.createGain(); const t0 = ctx.currentTime + 0.6 + Math.random() * 1.2; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(1.6, t0 + 0.15); g.gain.exponentialRampToValueAtTime(0.001, t0 + 4.5);
+    s.connect(f).connect(g).connect(master); s.start(t0, Math.random() * 2); s.stop(t0 + 5); };
+  setAudio(true);
+}
+function setAudio(on) { if (!audio.ctx) return; audio.on = on; audio.master.gain.setTargetAtTime(on ? 0.8 : 0, audio.ctx.currentTime, 0.4); }
+let rainOn = true, lastFlash = 0;
+addEventListener("keydown", (e) => {
+  if (e.code === "KeyM") { if (!audio.ctx) startAudio(); else setAudio(!audio.on); }
+  if (e.code === "KeyR") { rainOn = !rainOn; rain.visible = rainOn; if (audio.rainG) audio.rainG.gain.value = rainOn ? 0.22 : 0; }
+  if (e.code === "KeyH") document.body.classList.toggle("clean");
+});
+document.getElementById("start").addEventListener("click", () => { if (!CAPTURE) startAudio(); });
+// touch: drag to look, double-tap toggles cinematic / fly, hold to move forward
+let touch = null, lastTap = 0, touchFwd = false;
+addEventListener("touchstart", (e) => { const t = e.touches[0]; const now = performance.now(); if (now - lastTap < 300) toggleMode(); lastTap = now; touch = { x: t.clientX, y: t.clientY }; touchFwd = true; }, { passive: true });
+addEventListener("touchmove", (e) => { if (!touch || mode !== "fly") return; const t = e.touches[0]; yaw -= (t.clientX - touch.x) * 0.005; pitch = Math.max(-1.5, Math.min(1.5, pitch - (t.clientY - touch.y) * 0.005)); touch = { x: t.clientX, y: t.clientY }; }, { passive: true });
+addEventListener("touchend", () => { touch = null; touchFwd = false; });
+// fps meter
+let fpsN = 0, fpsT = performance.now(); const fpsEl = document.getElementById("fps");
+function fpsTick() { fpsN++; const now = performance.now(); if (now - fpsT > 1000) { fpsEl.textContent = fpsN + " fps"; fpsN = 0; fpsT = now; } }
 
 // ---------------- loop ----------------
 addEventListener("resize", () => { if (CAPTURE) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
@@ -580,6 +630,7 @@ function frame(t, dt) {
   const blink = (Math.sin(t * 3.0) > 0.6) ? 1 : 0.15; beacons.mat.color.setRGB(1 * blink + 0.05, 0.12 * blink, 0.12 * blink);
   if (mode === "cine") cinematic(t); else fly(dt);
   const fl = lightningAt(t);
+  if (fl > 0.9 && t - lastFlash > 3) { lastFlash = t; audio.thunder && audio.on && audio.thunder(); }
   rainMat.uniforms.time.value = t; rainMat.uniforms.camPos.value.copy(camera.position); rainMat.uniforms.flash.value = fl;
   window.__ground.uniforms.camPos.value.copy(camera.position); window.__ground.uniforms.flash.value = fl;
   skyMat.uniforms.flash.value = fl; skyMesh.position.copy(camera.position);
@@ -587,7 +638,7 @@ function frame(t, dt) {
 }
 if (!CAPTURE) {
   const clock = new THREE.Clock(); let t = 0;
-  renderer.setAnimationLoop(() => { const dt = Math.min(0.05, clock.getDelta()); t += dt; frame(t, dt); });
+  renderer.setAnimationLoop(() => { const dt = Math.min(0.05, clock.getDelta()); t += dt; frame(t, dt); fpsTick(); });
 } else {
   // deterministic capture: window.__renderFrame(i) renders frame i at 30 fps starting at ?t0 seconds
   const t0 = +params.get("t0") || 0;
