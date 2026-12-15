@@ -290,6 +290,25 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   bldGeo.setAttribute("aSize", new THREE.InstancedBufferAttribute(sizeA, 3));
   scene.add(mesh);
 }
+// endless suburbs: a ring of lower buildings out to the horizon (same window shader, no other detail)
+{
+  const S = [];
+  for (let i = 0; i < 3200; i++) {
+    const ang = rnd() * Math.PI * 2, r = HALF * (1.08 + Math.pow(rnd(), 0.7) * 1.9);
+    const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
+    if (Math.abs(x) < HALF + 30 && Math.abs(z) < HALF + 30) continue;
+    const w = 14 + rnd() * 18, d = 14 + rnd() * 18, h = 10 + Math.pow(rnd(), 2.5) * 70 * (1.4 - (r / HALF - 1) * 0.4);
+    S.push({ x, z, w, d, h, tint: tints[Math.floor(rnd() * tints.length)], seed: rnd() });
+  }
+  const g2 = new THREE.BoxGeometry(1, 1, 1); g2.translate(0, 0.5, 0);
+  const sub = new THREE.InstancedMesh(g2, bldMat, S.length);
+  const tA = new Float32Array(S.length * 3), sA = new Float32Array(S.length), zA = new Float32Array(S.length * 3); const m4 = new THREE.Matrix4();
+  S.forEach((b, i) => { m4.makeScale(b.w, b.h, b.d); m4.setPosition(b.x, 0, b.z); sub.setMatrixAt(i, m4); tA.set([b.tint.r, b.tint.g, b.tint.b], i * 3); sA[i] = b.seed; zA.set([b.w, b.h, b.d], i * 3); });
+  g2.setAttribute("aTint", new THREE.InstancedBufferAttribute(tA, 3)); g2.setAttribute("aSeed", new THREE.InstancedBufferAttribute(sA, 1)); g2.setAttribute("aSize", new THREE.InstancedBufferAttribute(zA, 3));
+  scene.add(sub);
+  // dark ground under the suburbs
+  const gg = new THREE.Mesh(new THREE.RingGeometry(HALF * 0.9, HALF * 3.2, 64), new THREE.MeshBasicMaterial({ color: 0x020306 })); gg.rotation.x = -Math.PI / 2; gg.position.y = -0.05; scene.add(gg);
+}
 // rooftop clutter: AC units, water tanks, helipads (instanced)
 {
   const ac = [], tanks = [], pads = [];
