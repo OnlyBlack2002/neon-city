@@ -92,7 +92,7 @@ let skyMat, skyMesh;
         float y = vP.y;
         vec3 c = mix(vec3(0.006,0.008,0.025), vec3(0.0006,0.0008,0.003), smoothstep(0.0, 0.5, y));
         c += vec3(0.09,0.03,0.14) * pow(1.0 - abs(y), 14.0) * 0.5;   // horizon glow (city light pollution)
-        vec3 q = floor(vP * 420.0); float s = step(0.9985, h(q)) * smoothstep(0.05, 0.4, y);
+        vec3 q = floor(vP * 420.0); float s = step(0.9985, h(q)) * smoothstep(0.05, 0.4, y) * (0.55 + 0.45 * sin(time * (2.0 + h(q + 1.0) * 4.0) + h(q) * 60.0));
         // low storm clouds lit from below by the city (pink/orange light pollution)
         vec2 cp = vP.xz / max(vP.y, 0.06) * 0.9 + vec2(time * 0.01, time * 0.004);
         float cl = 0.0, amp = 0.55; vec2 pp = cp;
@@ -661,8 +661,8 @@ const searchlights = [];
   tops.forEach((b, i) => {
     const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
       uniforms: { col: { value: new THREE.Color(i % 2 ? 0x9fd8ff : 0xffe2a8) } },
-      vertexShader: `varying float vY; varying vec3 vN; varying vec3 vV; void main(){ vY = position.y / 520.0; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform vec3 col; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(vN, vV)), 2.5); float a = pow(1.0 - vY, 1.6) * 0.07 * edge; gl_FragColor = vec4(col * 1.6, a); }` });
+      vertexShader: `varying float vY; varying vec3 vN; varying vec3 vV; varying float vD; void main(){ vY = position.y / 520.0; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 col; varying float vY; varying vec3 vN; varying vec3 vV; varying float vD; void main(){ float edge = pow(abs(dot(vN, vV)), 2.5); float a = pow(1.0 - vY, 1.6) * 0.07 * edge * smoothstep(15.0, 120.0, vD); gl_FragColor = vec4(col * 1.6, a); }` });   // fade out near the camera
     const beam = new THREE.Mesh(beamGeo, mat); beam.position.set(b.x, b.h + 2, b.z); scene.add(beam);
     searchlights.push({ beam, ph: rnd() * 6.28, sp: 0.25 + rnd() * 0.3 });
   });
