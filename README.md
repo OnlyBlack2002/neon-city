@@ -12,7 +12,8 @@
 - ~2,000 procedural skyscrapers, every window lit by a single shader (no textures), anti-aliased in the distance
 - Rain, lightning with thunder, wet streets with **real mirror reflections** and puddles
 - 1,400 street cars, 120 flying cars with light trails, an elevated monorail with a lit train
-- Neon blade signs (English + Japanese), giant animated LED screens, sweeping searchlights, a rooftop hologram
+- Neon blade signs (English + Japanese), giant animated LED screens, sweeping searchlights, a rooftop hologram, glowing spires
+- A river with mirror water and lit bridges, pedestrians with neon umbrellas, visible lightning bolts
 - ~6,000 street lamps, rooftop AC units / water tanks / helipads, manhole steam, drones
 - Cinematic multi-shot drone flight + free-fly mode, touch controls on phones
 - **Sound is synthesised live** with WebAudio: rain, city hum, a slow synth score, thunder — no audio files
@@ -44,6 +45,16 @@ The task was simply: *"build a 3D city in the browser, you have one hour"* — a
 | 18:55 | Monorail + train, searchlights, giant LED screens, NaN-safe bloom |
 | 18:55 | Multi-shot cinematic: street run → hologram orbit → skyline |
 | 18:57 | Fixed "barcode" windows (float precision), README + screenshots |
+| 18:58 | Storm clouds lit by the city, airliner, auto quality |
+| 18:59 | 3 facade styles, traffic lights at 484 intersections, screenshot key |
+| 18:59 | Headlight pools on wet asphalt, rain ripples in puddles |
+| 19:00 | A river with mirror water, neon embankments and bridges |
+| 19:00–19:15 | ⏸ session crashed — paused, time added back |
+| 19:18 | Pedestrians with glowing umbrellas, TV flicker in windows |
+| 19:19 | Visible lightning bolts, low mist, lighter mobile mode, link previews |
+| 19:20 | Spires, signs across downtown, handheld drone shake |
+| 19:21 | Free-fly collides with buildings |
+| 19:24 | Final 45 s vertical flight recorded |
 
 (See the git history for every step.)
 
