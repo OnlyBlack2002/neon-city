@@ -26,7 +26,8 @@
 | `WASD` + mouse | fly (`Shift` boost, `Space`/`Ctrl` up/down) |
 | `M` | sound on/off |
 | `R` | rain on/off |
-| `H` | hide UI (screenshot mode) |
+| `H` | hide UI |
+| `P` | save a screenshot |
 
 ## The hour, commit by commit
 The task was simply: *"build a 3D city in the browser, you have one hour"* — and to keep improving it for the whole hour.
