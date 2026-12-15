@@ -816,6 +816,17 @@ function fly(dt) {
   if (acc.lengthSq()) acc.normalize().multiplyScalar(sp);
   vel.lerp(acc, Math.min(1, dt * 4)); camera.position.addScaledVector(vel, dt);
   camera.position.y = Math.max(2.5, camera.position.y);
+  // collide with buildings: push the camera out of any box it entered (1.5 m skin)
+  const c = camera.position;
+  for (const b of B) {
+    const dx = c.x - b.x, dz = c.z - b.z, hx = b.w / 2 + 1.5, hz = b.d / 2 + 1.5;
+    if (Math.abs(dx) < hx && Math.abs(dz) < hz && c.y < b.h + 1.5) {
+      const px = hx - Math.abs(dx), pz = hz - Math.abs(dz), py = b.h + 1.5 - c.y;
+      if (py < px && py < pz) { c.y = b.h + 1.5; vel.y = Math.max(0, vel.y); }
+      else if (px < pz) { c.x = b.x + Math.sign(dx || 1) * hx; vel.x = 0; }
+      else { c.z = b.z + Math.sign(dz || 1) * hz; vel.z = 0; }
+    }
+  }
 }
 
 // ---------------- sound: everything synthesised live with WebAudio (no audio files) ----------------
