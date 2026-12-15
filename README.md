@@ -42,7 +42,7 @@ The task was simply: *"build a 3D city in the browser, you have one hour"* — a
 | 18:52 | Live-synthesised sound, toggles, touch controls, FPS meter |
 | 18:55 | Monorail + train, searchlights, giant LED screens, NaN-safe bloom |
 | 18:55 | Multi-shot cinematic: street run → hologram orbit → skyline |
-| 19:00 | Fixed "barcode" windows (float precision), README + screenshots |
+| 18:57 | Fixed "barcode" windows (float precision), README + screenshots |
 
 (See the git history for every step.)
 

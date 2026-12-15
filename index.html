@@ -72,13 +72,23 @@ let skyMat, skyMesh;
     uniforms: { time: { value: 0 }, flash: { value: 0 } },
     vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
     fragmentShader: `uniform float flash; varying vec3 vP;
+      uniform float time;
       float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
+      float h2s(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+        return mix(mix(h2s(i), h2s(i+vec2(1,0)), f.x), mix(h2s(i+vec2(0,1)), h2s(i+vec2(1,1)), f.x), f.y); }
       void main(){
         float y = vP.y;
         vec3 c = mix(vec3(0.006,0.008,0.025), vec3(0.0006,0.0008,0.003), smoothstep(0.0, 0.5, y));
         c += vec3(0.09,0.03,0.14) * pow(1.0 - abs(y), 14.0) * 0.5;   // horizon glow (city light pollution)
         vec3 q = floor(vP * 420.0); float s = step(0.9985, h(q)) * smoothstep(0.05, 0.4, y);
-        c += vec3(s);
+        // low storm clouds lit from below by the city (pink/orange light pollution)
+        vec2 cp = vP.xz / max(vP.y, 0.06) * 0.9 + vec2(time * 0.01, time * 0.004);
+        float cl = 0.0, amp = 0.55; vec2 pp = cp;
+        for (int i = 0; i < 5; i++) { cl += amp * vn(pp); pp = pp * 2.03 + 11.7; amp *= 0.5; }
+        cl = smoothstep(0.45, 0.85, cl) * smoothstep(0.02, 0.18, y);
+        vec3 lit = mix(vec3(0.05, 0.02, 0.07), vec3(0.16, 0.06, 0.1), smoothstep(0.35, 0.05, y));
+        c = mix(c + vec3(s) * (1.0 - cl), lit * (0.6 + flash * 6.0), cl * 0.92);
         c += vec3(0.35, 0.38, 0.55) * flash * (0.3 + 0.7 * smoothstep(-0.1, 0.5, y));
         gl_FragColor = vec4(c, 1.0);
       }` });
@@ -562,6 +572,22 @@ function updateFlyers(dt) {
   trailGeo.attributes.position.needsUpdate = trailGeo.attributes.color.needsUpdate = true;
 }
 
+// ---------------- airliner: crosses the sky every ~40 s with red/green nav lights and a white strobe ----------------
+const plane = new THREE.Group();
+{
+  const bodyM = new THREE.MeshBasicMaterial({ color: 0x07080c });
+  const fus = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 38, 10), bodyM); fus.rotation.z = Math.PI / 2; plane.add(fus);
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(8, 0.6, 44), bodyM); plane.add(wing);
+  const navR = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.2, 0.2) })); navR.position.set(0, 0, -22); plane.add(navR);
+  const navG = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 4, 0.4) })); navG.position.set(0, 0, 22); plane.add(navG);
+  const strobe = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 6, 6) })); strobe.position.set(-19, 2.5, 0); plane.add(strobe);
+  plane.userData.strobe = strobe; scene.add(plane);
+}
+function updatePlane(t) {
+  const u = (t % 40) / 40; plane.position.set(-HALF * 1.6 + u * HALF * 3.2, 520, -HALF * 0.3 + u * HALF * 0.4); plane.rotation.y = -0.12;
+  plane.userData.strobe.visible = (t * 1.1) % 1 < 0.08;
+}
+
 // ---------------- rain: 9000 streaks wrapped around the camera, animated in the vertex shader ----------------
 const RAIN = 9000, RBOX = new THREE.Vector3(160, 120, 160);
 const rainGeo = new THREE.BufferGeometry();
@@ -709,13 +735,20 @@ addEventListener("touchmove", (e) => { if (!touch || mode !== "fly") return; con
 addEventListener("touchend", () => { touch = null; touchFwd = false; });
 // fps meter
 let fpsN = 0, fpsT = performance.now(); const fpsEl = document.getElementById("fps");
-function fpsTick() { fpsN++; const now = performance.now(); if (now - fpsT > 1000) { fpsEl.textContent = fpsN + " fps"; fpsN = 0; fpsT = now; } }
+let lowCount = 0, quality = 2;
+function fpsTick() { fpsN++; const now = performance.now(); if (now - fpsT > 1000) {
+  fpsEl.textContent = fpsN + " fps";
+  // auto quality: drop pixel ratio and rain density if the device struggles
+  if (fpsN < 35 && quality > 0) { if (++lowCount >= 3) { quality--; lowCount = 0;
+      renderer.setPixelRatio(quality === 1 ? 1 : 0.75); composer.setPixelRatio?.(quality === 1 ? 1 : 0.75);
+      rainGeo.setDrawRange(0, quality === 1 ? 9000 : 6000); } } else lowCount = 0;
+  fpsN = 0; fpsT = now; } }
 
 // ---------------- loop ----------------
 addEventListener("resize", () => { if (CAPTURE) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 function frame(t, dt) {
   bldMat.uniforms.time.value = t; grade.uniforms.time.value = t; steamMat.uniforms.time.value = t;
-  updateCars(dt); updateDrones(t); updateFlyers(dt); updateSigns(t); updateTrain(t);
+  updateCars(dt); updateDrones(t); updateFlyers(dt); updateSigns(t); updateTrain(t); updatePlane(t);
   searchlights.forEach((s) => { s.beam.rotation.set(0.35 + 0.15 * Math.sin(t * s.sp * 1.3 + s.ph), t * s.sp + s.ph, 0, "YXZ"); });
   screens.forEach((m) => (m.uniforms.time.value = t));
   const blink = (Math.sin(t * 3.0) > 0.6) ? 1 : 0.15; beacons.mat.color.setRGB(1 * blink + 0.05, 0.12 * blink, 0.12 * blink);
@@ -724,7 +757,7 @@ function frame(t, dt) {
   if (fl > 0.9 && t - lastFlash > 3) { lastFlash = t; audio.thunder && audio.on && audio.thunder(); }
   rainMat.uniforms.time.value = t; rainMat.uniforms.camPos.value.copy(camera.position); rainMat.uniforms.flash.value = fl;
   window.__ground.uniforms.camPos.value.copy(camera.position); window.__ground.uniforms.flash.value = fl;
-  skyMat.uniforms.flash.value = fl; skyMesh.position.copy(camera.position);
+  skyMat.uniforms.flash.value = fl; skyMat.uniforms.time.value = t; skyMesh.position.copy(camera.position);
   composer.render();
 }
 if (!CAPTURE) {
