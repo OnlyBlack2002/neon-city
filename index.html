@@ -63,6 +63,7 @@ const BLOCK = 48, ROAD = 14, N = 22;          // N x N blocks
 const CELL = BLOCK + ROAD, HALF = (N * CELL) / 2;
 const centerDist = (x, z) => Math.hypot(x, z) / HALF;
 const RXS = -HALF + 10 * CELL + ROAD / 2;        // the downtown avenue the camera flies through
+const RIVER_J = 15, RIVER_Z0 = -HALF + RIVER_J * CELL + ROAD, RIVER_Z1 = RIVER_Z0 + BLOCK;   // a river replaces one row of blocks
 
 // sky dome with gradient + stars
 let skyMat, skyMesh;
@@ -104,9 +105,9 @@ let skyMat, skyMesh;
 {
   const g = new THREE.PlaneGeometry(N * CELL + 400, N * CELL + 400); g.rotateX(-Math.PI / 2);
   const m = new THREE.ShaderMaterial({
-    uniforms: { cell: { value: CELL }, road: { value: ROAD }, half: { value: HALF }, fogColor: { value: FOG }, fogDensity: { value: 0.0021 }, camPos: { value: new THREE.Vector3() }, flash: { value: 0 }, rainT: { value: 0 } },
+    uniforms: { cell: { value: CELL }, road: { value: ROAD }, half: { value: HALF }, fogColor: { value: FOG }, fogDensity: { value: 0.0021 }, camPos: { value: new THREE.Vector3() }, flash: { value: 0 }, rainT: { value: 0 }, riverZ: { value: new THREE.Vector2(RIVER_Z0, RIVER_Z1) } },
     vertexShader: `varying vec3 vW; varying float vDepth; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; vec4 mv = viewMatrix*w; vDepth = -mv.z; gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `uniform float cell, road, half; uniform vec3 fogColor; uniform float fogDensity; uniform vec3 camPos; uniform float flash; uniform float rainT; varying vec3 vW; varying float vDepth;
+    fragmentShader: `uniform float cell, road, half; uniform vec3 fogColor; uniform float fogDensity; uniform vec3 camPos; uniform float flash; uniform float rainT; uniform vec2 riverZ; varying vec3 vW; varying float vDepth;
       float hh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
@@ -146,13 +147,24 @@ let skyMat, skyMesh;
         col += vec3(0.3, 0.32, 0.45) * flash * (0.15 + fres);
         float fogF = 1.0 - exp(-fogDensity*fogDensity*vDepth*vDepth);
         float refl = (inRoadX || inRoadZ) ? (0.08 + 0.3 * puddle) * (0.3 + 0.7 * fres) : 0.04 * puddle;
+        // river: dark water that mostly shows the real mirror below, with rain rings and neon bridge rails
+        bool river = vW.z > riverZ.x && vW.z < riverZ.y;
+        if (river && !inRoadX) {
+          col = vec3(0.002, 0.004, 0.009) + vec3(0.25, 0.3, 0.45) * ring * 0.8;
+          float shore = min(vW.z - riverZ.x, riverZ.y - vW.z);
+          col += vec3(0.15, 0.5, 0.9) * 0.6 * smoothstep(0.6, 0.0, shore);              // neon embankment
+          refl = 0.82 + 0.15 * fres;
+        } else if (river && inRoadX) {
+          float rail = min(f.x, road - f.x);
+          col += vec3(0.2, 0.9, 1.6) * 0.6 * smoothstep(0.45, 0.0, rail);               // bridge rails
+        }
         gl_FragColor = vec4(mix(col, fogColor, fogF), 1.0 - refl * (1.0 - fogF));
       }` });
   m.transparent = true;
   const groundMesh = new THREE.Mesh(g, m); groundMesh.renderOrder = 1; scene.add(groundMesh); window.__ground = m;
   // real planar mirror just under the street: neon, windows and headlights reflect in the wet asphalt
   const mirror = new Reflector(new THREE.PlaneGeometry(N * CELL + 400, N * CELL + 400), {
-    textureWidth: Math.round((CAPTURE ? CW : innerWidth) * 0.5), textureHeight: Math.round((CAPTURE ? CH : innerHeight) * 0.5), color: 0x4a5164 });
+    textureWidth: Math.round((CAPTURE ? CW : innerWidth) * 0.5), textureHeight: Math.round((CAPTURE ? CH : innerHeight) * 0.5), color: 0x5c6680 });
   mirror.rotation.x = -Math.PI / 2; mirror.position.y = -0.02; scene.add(mirror);
   const origBR = mirror.onBeforeRender;
   mirror.onBeforeRender = function (...args) { groundMesh.visible = false; origBR.apply(this, args); groundMesh.visible = true; };
@@ -228,6 +240,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   const bx = -HALF + i * CELL + ROAD, bz = -HALF + j * CELL + ROAD;
   const cx = bx + BLOCK / 2, cz = bz + BLOCK / 2;
   const d = centerDist(cx, cz);
+  if (j === RIVER_J) { rnd(); continue; }
   if (rnd() < 0.05 && d > 0.25) continue;                       // the odd park / empty lot
   // subdivide the block into 1..4 lots
   const splits = rnd() < 0.5 ? 2 : (rnd() < 0.5 ? 1 : 3);
@@ -790,7 +803,8 @@ function frame(t, dt) {
   searchlights.forEach((s) => { s.beam.rotation.set(0.35 + 0.15 * Math.sin(t * s.sp * 1.3 + s.ph), t * s.sp + s.ph, 0, "YXZ"); });
   screens.forEach((m) => (m.uniforms.time.value = t));
   const blink = (Math.sin(t * 3.0) > 0.6) ? 1 : 0.15; beacons.mat.color.setRGB(1 * blink + 0.05, 0.12 * blink, 0.12 * blink);
-  if (mode === "cine") cinematic(t); else fly(dt);
+  if (window.__camOverride) { const o = window.__camOverride; camera.position.set(o[0], o[1], o[2]); camera.lookAt(o[3], o[4], o[5]); }
+  else if (mode === "cine") cinematic(t); else fly(dt);
   const fl = lightningAt(t);
   if (fl > 0.9 && t - lastFlash > 3) { lastFlash = t; audio.thunder && audio.on && audio.thunder(); }
   rainMat.uniforms.time.value = t; rainMat.uniforms.camPos.value.copy(camera.position); rainMat.uniforms.flash.value = fl;
