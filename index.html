@@ -887,14 +887,26 @@ composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } },
 const bloom = new UnrealBloomPass(new THREE.Vector2(CAPTURE ? CW : innerWidth, CAPTURE ? CH : innerHeight), 0.72, 0.45, 0.36);
 composer.addPass(bloom);
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, amount: { value: 0.0022 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, amount: { value: 0.0022 }, lens: { value: 0 }, aspect: { value: 1 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform float amount; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform float amount; uniform float lens; uniform float aspect; varying vec2 vUv;
+    float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float rand(vec2 c){ return fract(sin(dot(c, vec2(12.9898, 78.233)) + time * 7.1) * 43758.5453); }
     void main(){
-      vec2 d = vUv - 0.5; float r2 = dot(d, d);
+      // raindrops on the lens: a grid of drops that appear, slide down and fade; each refracts the image
+      vec2 uv0 = vUv;
+      if (lens > 0.01) {
+        vec2 g = vec2(vUv.x * 9.0 * aspect, vUv.y * 5.0); vec2 id = floor(g);
+        float life = fract(time * 0.12 + hs(id));
+        vec2 c = vec2(0.25 + 0.5 * hs(id + 1.3), 0.8 - life * 0.6);
+        vec2 q = fract(g) - c; q.x *= 1.0;
+        float r = 0.12 + 0.12 * hs(id + 4.1);
+        float drop = smoothstep(r, r * 0.6, length(q)) * step(0.55, hs(id + 9.7)) * (1.0 - life);
+        uv0 += q * drop * 0.06 * lens;
+      }
+      vec2 d = uv0 - 0.5; float r2 = dot(d, d);
       vec2 off = d * amount * (1.0 + 6.0 * r2);
-      vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      vec3 c = vec3(texture2D(tDiffuse, uv0 + off).r, texture2D(tDiffuse, uv0).g, texture2D(tDiffuse, uv0 - off).b);
       c *= mix(1.0, 0.55, smoothstep(0.12, 0.62, r2));          // vignette
       c += (rand(vUv * 913.0) - 0.5) * 0.035;                   // film grain
       gl_FragColor = vec4(c, 1.0);
@@ -1019,7 +1031,8 @@ function fpsTick() { fpsN++; const now = performance.now(); if (now - fpsT > 100
 // ---------------- loop ----------------
 addEventListener("resize", () => { if (CAPTURE) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 function frame(t, dt) {
-  bldMat.uniforms.time.value = t; grade.uniforms.time.value = t; steamMat.uniforms.time.value = t;
+  bldMat.uniforms.time.value = t; grade.uniforms.time.value = t;
+  grade.uniforms.lens.value = rainOn ? THREE.MathUtils.smoothstep(60 - camera.position.y, 0, 45) : 0; grade.uniforms.aspect.value = camera.aspect; steamMat.uniforms.time.value = t;
   updateCars(dt); updateDrones(t); updateFlyers(dt); updateSigns(t); updateTrain(t); updatePlane(t); updateTraffic(t); updatePeds(t, dt); updateBillboards(t); updateLanterns(t); updatePolice(t); updateKoi(t);
   searchlights.forEach((s) => { s.beam.rotation.set(0.35 + 0.15 * Math.sin(t * s.sp * 1.3 + s.ph), t * s.sp + s.ph, 0, "YXZ"); });
   screens.forEach((m) => (m.uniforms.time.value = t));
