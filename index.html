@@ -896,7 +896,7 @@ const RX = -HALF + 10 * CELL + ROAD / 2;          // centre line of a downtown a
 const HP = holo.position, HT = HP.y - 40;      // hologram + its tower height
 const pathPts = [
   [-HALF * 0.85, 320, -HALF * 0.85], [RX - 120, 260, -HALF * 0.75], [RX, 190, -HALF * 0.55], [RX, 40, -HALF * 0.32],
-  [RX, 14, -CELL * 2], [RX, 13, CELL * 2], [RX, 45, HALF * 0.32], [RX, 210, HALF * 0.55], [RX + 40, HT + 60, HALF * 0.72],
+  [RX, 8.5, -CELL * 2], [RX, 8, CELL * 2], [RX, 45, HALF * 0.32], [RX, 210, HALF * 0.55], [RX + 40, HT + 60, HALF * 0.72],
   [HP.x + 170, HT + 70, HP.z + 120], [HP.x + 90, HT + 45, HP.z - 110], [HP.x - 120, HT + 80, HP.z - 60],
   [HALF * 0.25, HT + 90, -HALF * 0.55], [HALF * 0.55, 380, -HALF * 0.8],
 ].map((p) => new THREE.Vector3(...p));
