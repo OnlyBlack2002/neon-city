@@ -769,7 +769,14 @@ let holo;
   const r2 = new THREE.Mesh(new THREE.TorusGeometry(34, 0.4, 6, 64), hm(0x4cf0a0)); r2.rotation.x = Math.PI / 2.6; holo.add(r2);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(2, 14, 40, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x5bd6ff, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   beam.position.y = -20; holo.add(beam);
-  holo.userData = { core, r1, r2 }; scene.add(holo);
+  // rotating ring of holographic text around the core
+  const c = document.createElement("canvas"); c.width = 2048; c.height = 128; const g = c.getContext("2d");
+  g.clearRect(0, 0, 2048, 128); g.font = "900 84px Segoe UI, sans-serif"; g.textBaseline = "middle"; g.fillStyle = "#9fefff"; g.shadowColor = "#5bd6ff"; g.shadowBlur = 20;
+  g.fillText("NEON CITY  ·  BUILT BY AI IN 60 MINUTES  ·  NEON CITY  ·  ", 20, 66);
+  const tt = new THREE.CanvasTexture(c); tt.colorSpace = THREE.SRGBColorSpace; tt.wrapS = THREE.RepeatWrapping;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 6, 96, 1, true), new THREE.MeshBasicMaterial({ map: tt, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, color: new THREE.Color(1.8, 1.8, 1.8) }));
+  band.position.y = -2; holo.add(band);
+  holo.userData = { core, r1, r2, band }; scene.add(holo);
 }
 function updateSigns(t) {
   for (const s of signs) {
@@ -779,6 +786,7 @@ function updateSigns(t) {
   }
   holo.userData.core.rotation.y = t * 0.4; holo.userData.core.rotation.x = t * 0.25;
   holo.userData.r1.rotation.z = t * 0.6; holo.userData.r2.rotation.z = -t * 0.45;
+  holo.userData.band.rotation.y = -t * 0.35;
 }
 
 // ---------------- flying cars: sky lanes at 3 altitudes, each car leaves a fading light trail ----------------
