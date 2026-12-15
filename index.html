@@ -58,6 +58,7 @@ let seed = 1337; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 
 const BLOCK = 48, ROAD = 14, N = 22;          // N x N blocks
 const CELL = BLOCK + ROAD, HALF = (N * CELL) / 2;
 const centerDist = (x, z) => Math.hypot(x, z) / HALF;
+const RXS = -HALF + 10 * CELL + ROAD / 2;        // the downtown avenue the camera flies through
 
 // sky dome with gradient + stars
 let skyMat, skyMesh;
@@ -290,6 +291,112 @@ function updateDrones(t) {
   drones.instanceMatrix.needsUpdate = true;
 }
 
+// ---------------- neon signs: canvas-drawn glowing text on facades along the avenue ----------------
+const SIGN_TEXTS = [["AI", "TESTED"], ["OPEN", "24/7"], ["NEON"], ["ラーメン"], ["$0"], ["HOTEL"], ["夜", "市"], ["CYBER", "CAFE"], ["BAR"], ["電", "気"], ["NOODLES"], ["ARCADE"]];
+const SIGN_COLS = ["#5bd6ff", "#ff4fd8", "#ffa24a", "#8a7bff", "#4cf0a0", "#ff3b5c"];
+function signTexture(lines, color, vertical) {
+  const c = document.createElement("canvas"); c.width = vertical ? 128 : 512; c.height = vertical ? 512 : 192;
+  const g = c.getContext("2d"); g.fillStyle = "rgba(4,6,14,0.92)"; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = color; g.lineWidth = 8; g.shadowColor = color; g.shadowBlur = 18; g.strokeRect(8, 8, c.width - 16, c.height - 16);
+  g.fillStyle = color; g.textAlign = "center"; g.textBaseline = "middle"; g.shadowBlur = 24;
+  if (vertical) {
+    const chars = lines.join("").split(""); const step = (c.height - 60) / chars.length; g.font = `900 ${Math.min(96, step * 0.95)}px "Segoe UI", "Yu Gothic", sans-serif`;
+    chars.forEach((ch, i) => g.fillText(ch, c.width / 2, 30 + step * (i + 0.5)));
+  } else {
+    const fs = lines.length > 1 ? 70 : 110; g.font = `900 ${fs}px "Segoe UI", "Yu Gothic", sans-serif`;
+    lines.forEach((ln, i) => g.fillText(ln, c.width / 2, c.height / 2 + (i - (lines.length - 1) / 2) * fs * 1.05));
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+const signs = [];
+{
+  const mats = [];
+  SIGN_TEXTS.forEach((tx, i) => { const col = SIGN_COLS[i % SIGN_COLS.length]; const vert = tx.join("").length <= 5 && rnd() < 0.6;
+    mats.push({ vert, mat: new THREE.MeshBasicMaterial({ map: signTexture(tx, col, vert), color: new THREE.Color(2.2, 2.2, 2.2), side: THREE.DoubleSide, fog: true }) }); });
+  const near = B.filter((b) => b.h > 30 && Math.abs(Math.abs(b.x - RXS) - b.w / 2) < CELL * 0.75 && Math.abs(b.z) < HALF * 0.75);
+  near.forEach((b) => {
+    const n = 1 + Math.floor(rnd() * 2);
+    for (let k = 0; k < n; k++) {
+      const m = mats[Math.floor(rnd() * mats.length)]; const w = m.vert ? 3.2 : 9, h = m.vert ? 12.8 : 3.4;
+      const side = Math.sign(RXS - b.x) || 1;
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m.mat.clone());
+      if (m.vert) { // blade sign sticking out from the facade
+        mesh.position.set(b.x + side * (b.w / 2 + w / 2 + 0.2), 9 + rnd() * Math.min(40, b.h * 0.5), b.z + (rnd() - 0.5) * b.d * 0.7);
+        mesh.rotation.y = 0;
+      } else {      // flat sign on the facade
+        mesh.position.set(b.x + side * (b.w / 2 + 0.25), 6 + rnd() * Math.min(30, b.h * 0.4), b.z + (rnd() - 0.5) * b.d * 0.5);
+        mesh.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      scene.add(mesh); signs.push({ mesh, base: 2.2, ph: rnd() * 6.28, buzz: rnd() < 0.2 });
+    }
+  });
+}
+// hologram on top of the tallest tower: spinning wireframe icosahedron + rings
+let holo;
+{
+  const top = B.reduce((a, b) => (b.h > a.h ? b : a));
+  holo = new THREE.Group(); holo.position.set(top.x, top.h + 40, top.z);
+  const hm = (c) => new THREE.MeshBasicMaterial({ color: c, wireframe: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(16, 1), hm(0x5bd6ff)); holo.add(core);
+  const r1 = new THREE.Mesh(new THREE.TorusGeometry(28, 0.6, 6, 64), hm(0xff4fd8)); r1.rotation.x = Math.PI / 2; holo.add(r1);
+  const r2 = new THREE.Mesh(new THREE.TorusGeometry(34, 0.4, 6, 64), hm(0x4cf0a0)); r2.rotation.x = Math.PI / 2.6; holo.add(r2);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(2, 14, 40, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x5bd6ff, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = -20; holo.add(beam);
+  holo.userData = { core, r1, r2 }; scene.add(holo);
+}
+function updateSigns(t) {
+  for (const s of signs) {
+    let k = s.base * (0.9 + 0.1 * Math.sin(t * 2 + s.ph));
+    if (s.buzz && Math.sin(t * 23 + s.ph * 9) > 0.93) k *= 0.15;   // broken neon flicker
+    s.mesh.material.color.setScalar(k);
+  }
+  holo.userData.core.rotation.y = t * 0.4; holo.userData.core.rotation.x = t * 0.25;
+  holo.userData.r1.rotation.z = t * 0.6; holo.userData.r2.rotation.z = -t * 0.45;
+}
+
+// ---------------- flying cars: sky lanes at 3 altitudes, each car leaves a fading light trail ----------------
+const FLY = 120, TRAIL = 14;
+const flyState = [];
+for (let i = 0; i < FLY; i++) {
+  const lvl = Math.floor(rnd() * 3), axis = rnd() < 0.5 ? 0 : 1, dir = rnd() < 0.5 ? 1 : -1;
+  const line = Math.floor(rnd() * N);
+  flyState.push({ axis, dir, off: -HALF + line * CELL + ROAD / 2 + dir * 3, y: 70 + lvl * 45 + rnd() * 6, pos: (rnd() - 0.5) * 2 * HALF, speed: 45 + rnd() * 35, hue: rnd() < 0.5 ? 0 : 1 });
+}
+const flyBody = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 1.0, 5.5), new THREE.MeshBasicMaterial({ color: 0x0d1018 }), FLY);
+const trailGeo = new THREE.BufferGeometry();
+const trailPos = new Float32Array(FLY * TRAIL * 2 * 3), trailCol = new Float32Array(FLY * TRAIL * 2 * 3);
+trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPos, 3)); trailGeo.setAttribute("color", new THREE.BufferAttribute(trailCol, 3));
+const trails = new THREE.LineSegments(trailGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+trails.frustumCulled = false; scene.add(flyBody, trails);
+const flyLights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), FLY * 2);
+scene.add(flyLights);
+function updateFlyers(dt) {
+  const head = new THREE.Color(0xfff1d0), tailA = new THREE.Color(0xff2a5a), tailB = new THREE.Color(0x3ad8ff);
+  for (let i = 0; i < FLY; i++) {
+    const c = flyState[i]; c.pos += c.dir * c.speed * dt;
+    if (c.pos > HALF) c.pos -= 2 * HALF; if (c.pos < -HALF) c.pos += 2 * HALF;
+    const P = (q) => (c.axis ? [q, c.y, c.off] : [c.off, c.y, q]);
+    const [x, y, z] = P(c.pos);
+    const ry = c.axis ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI);
+    dummy.position.set(x, y + Math.sin(c.pos * 0.05 + i) * 0.8, z); dummy.rotation.set(0, ry, 0); dummy.updateMatrix(); flyBody.setMatrixAt(i, dummy.matrix);
+    const fx = Math.sin(ry), fz = Math.cos(ry);
+    dummy.position.set(x + fx * 2.9, y, z + fz * 2.9); dummy.updateMatrix(); flyLights.setMatrixAt(i * 2, dummy.matrix); flyLights.setColorAt(i * 2, head);
+    const tc = c.hue ? tailB : tailA;
+    dummy.position.set(x - fx * 2.9, y, z - fz * 2.9); dummy.updateMatrix(); flyLights.setMatrixAt(i * 2 + 1, dummy.matrix); flyLights.setColorAt(i * 2 + 1, tc);
+    // trail = TRAIL short segments behind the car, fading out (positions recomputed from the lane, no history needed)
+    for (let k = 0; k < TRAIL; k++) {
+      const a0 = c.pos - c.dir * (3 + k * 2.4), a1 = c.pos - c.dir * (3 + (k + 1) * 2.4);
+      if (Math.abs(a0) > HALF || Math.abs(a1) > HALF) { trailPos.fill(0, ((i * TRAIL + k) * 2) * 3, ((i * TRAIL + k) * 2 + 2) * 3); continue; }
+      const p0 = P(a0), p1 = P(a1); const f0 = 1 - k / TRAIL, f1 = 1 - (k + 1) / TRAIL;
+      const o = (i * TRAIL + k) * 6;
+      trailPos.set([p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]], o);
+      trailCol.set([tc.r * f0 * 0.9, tc.g * f0 * 0.9, tc.b * f0 * 0.9, tc.r * f1 * 0.9, tc.g * f1 * 0.9, tc.b * f1 * 0.9], o);
+    }
+  }
+  flyBody.instanceMatrix.needsUpdate = flyLights.instanceMatrix.needsUpdate = true; flyLights.instanceColor.needsUpdate = true;
+  trailGeo.attributes.position.needsUpdate = trailGeo.attributes.color.needsUpdate = true;
+}
+
 // ---------------- rain: 9000 streaks wrapped around the camera, animated in the vertex shader ----------------
 const RAIN = 9000, RBOX = new THREE.Vector3(160, 120, 160);
 const rainGeo = new THREE.BufferGeometry();
@@ -373,7 +480,7 @@ function fly(dt) {
 addEventListener("resize", () => { if (CAPTURE) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 function frame(t, dt) {
   bldMat.uniforms.time.value = t;
-  updateCars(dt); updateDrones(t);
+  updateCars(dt); updateDrones(t); updateFlyers(dt); updateSigns(t);
   const blink = (Math.sin(t * 3.0) > 0.6) ? 1 : 0.15; beacons.mat.color.setRGB(1 * blink + 0.05, 0.12 * blink, 0.12 * blink);
   if (mode === "cine") cinematic(t); else fly(dt);
   const fl = lightningAt(t);
