@@ -104,9 +104,9 @@ let skyMat, skyMesh;
 {
   const g = new THREE.PlaneGeometry(N * CELL + 400, N * CELL + 400); g.rotateX(-Math.PI / 2);
   const m = new THREE.ShaderMaterial({
-    uniforms: { cell: { value: CELL }, road: { value: ROAD }, half: { value: HALF }, fogColor: { value: FOG }, fogDensity: { value: 0.0021 }, camPos: { value: new THREE.Vector3() }, flash: { value: 0 } },
+    uniforms: { cell: { value: CELL }, road: { value: ROAD }, half: { value: HALF }, fogColor: { value: FOG }, fogDensity: { value: 0.0021 }, camPos: { value: new THREE.Vector3() }, flash: { value: 0 }, rainT: { value: 0 } },
     vertexShader: `varying vec3 vW; varying float vDepth; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; vec4 mv = viewMatrix*w; vDepth = -mv.z; gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `uniform float cell, road, half; uniform vec3 fogColor; uniform float fogDensity; uniform vec3 camPos; uniform float flash; varying vec3 vW; varying float vDepth;
+    fragmentShader: `uniform float cell, road, half; uniform vec3 fogColor; uniform float fogDensity; uniform vec3 camPos; uniform float flash; uniform float rainT; varying vec3 vW; varying float vDepth;
       float hh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
         return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
@@ -139,6 +139,10 @@ let skyMat, skyMesh;
         float wet = (inRoadX || inRoadZ) ? 1.0 : 0.45;
         vec3 sky = vec3(0.09, 0.03, 0.14) * 0.6 + vec3(0.15, 0.08, 0.02) * 0.4;
         col += sky * fres * wet * (0.35 + 0.9 * puddle);
+        // rain ripples: expanding rings in puddles (cell-based, cheap)
+        vec2 rc = floor(vW.xz / 1.6); vec2 rf = fract(vW.xz / 1.6) - 0.5; float rt = fract(rainT * 0.9 + hh(rc));
+        float ring = smoothstep(0.06, 0.0, abs(length(rf + (vec2(hh(rc + 3.1), hh(rc + 7.7)) - 0.5) * 0.5) - rt * 0.45)) * (1.0 - rt);
+        col += vec3(0.35, 0.4, 0.55) * ring * puddle * 0.25 * smoothstep(120.0, 10.0, vDepth);
         col += vec3(0.3, 0.32, 0.45) * flash * (0.15 + fres);
         float fogF = 1.0 - exp(-fogDensity*fogDensity*vDepth*vDepth);
         float refl = (inRoadX || inRoadZ) ? (0.08 + 0.3 * puddle) * (0.3 + 0.7 * fres) : 0.04 * puddle;
@@ -366,6 +370,12 @@ const headGeo = new THREE.PlaneGeometry(1.7, 0.35);
 const heads = new THREE.InstancedMesh(headGeo, new THREE.MeshBasicMaterial({ color: 0xfff3d6, side: THREE.DoubleSide }), CARS);
 const tails = new THREE.InstancedMesh(headGeo, new THREE.MeshBasicMaterial({ color: 0xff2030, side: THREE.DoubleSide }), CARS);
 scene.add(cars, heads, tails);
+const poolTex = (() => { const c = document.createElement("canvas"); c.width = 64; c.height = 128; const g = c.getContext("2d");
+  const gr = g.createRadialGradient(32, 112, 2, 32, 84, 42); gr.addColorStop(0, "rgba(255,240,210,0.9)"); gr.addColorStop(0.4, "rgba(255,230,190,0.35)"); gr.addColorStop(1, "rgba(255,220,180,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const poolGeo = new THREE.PlaneGeometry(5, 12); poolGeo.rotateX(-Math.PI / 2); poolGeo.translate(0, 0.05, 8);
+const pools = new THREE.InstancedMesh(poolGeo, new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(0.5, 0.47, 0.42) }), CARS);
+pools.renderOrder = 2; scene.add(pools);
 const carState = [];
 for (let i = 0; i < CARS; i++) {
   const axis = rnd() < 0.5 ? 0 : 1;                                 // 0 = drives along z, 1 = along x
@@ -384,11 +394,12 @@ function updateCars(dt) {
     const ry = c.axis ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI);
     dummy.position.set(x, 0, z); dummy.rotation.set(0, ry, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
     cars.setMatrixAt(i, dummy.matrix);
+    pools.setMatrixAt(i, dummy.matrix);
     const fx = Math.sin(ry), fz = Math.cos(ry);
     dummy.position.set(x + fx * 2.12, 0.75, z + fz * 2.12); dummy.updateMatrix(); heads.setMatrixAt(i, dummy.matrix);
     dummy.position.set(x - fx * 2.12, 0.8, z - fz * 2.12); dummy.updateMatrix(); tails.setMatrixAt(i, dummy.matrix);
   }
-  cars.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = tails.instanceMatrix.needsUpdate = true;
+  cars.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = tails.instanceMatrix.needsUpdate = pools.instanceMatrix.needsUpdate = true;
 }
 
 // ---------------- flying drones / light particles above the city ----------------
@@ -783,7 +794,7 @@ function frame(t, dt) {
   const fl = lightningAt(t);
   if (fl > 0.9 && t - lastFlash > 3) { lastFlash = t; audio.thunder && audio.on && audio.thunder(); }
   rainMat.uniforms.time.value = t; rainMat.uniforms.camPos.value.copy(camera.position); rainMat.uniforms.flash.value = fl;
-  window.__ground.uniforms.camPos.value.copy(camera.position); window.__ground.uniforms.flash.value = fl;
+  window.__ground.uniforms.camPos.value.copy(camera.position); window.__ground.uniforms.flash.value = fl; window.__ground.uniforms.rainT.value = rainOn ? t : 0;
   skyMat.uniforms.flash.value = fl; skyMat.uniforms.time.value = t; skyMesh.position.copy(camera.position);
   composer.render();
 }
