@@ -33,6 +33,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { Reflector } from "three/addons/objects/Reflector.js";
 
 // ---------------- setup ----------------
 const params = new URLSearchParams(location.search);
@@ -127,9 +129,17 @@ let skyMat, skyMesh;
         col += sky * fres * wet * (0.35 + 0.9 * puddle);
         col += vec3(0.3, 0.32, 0.45) * flash * (0.15 + fres);
         float fogF = 1.0 - exp(-fogDensity*fogDensity*vDepth*vDepth);
-        gl_FragColor = vec4(mix(col, fogColor, fogF), 1.0);
+        float refl = (inRoadX || inRoadZ) ? (0.08 + 0.3 * puddle) * (0.3 + 0.7 * fres) : 0.04 * puddle;
+        gl_FragColor = vec4(mix(col, fogColor, fogF), 1.0 - refl * (1.0 - fogF));
       }` });
-  const groundMesh = new THREE.Mesh(g, m); scene.add(groundMesh); window.__ground = m;
+  m.transparent = true;
+  const groundMesh = new THREE.Mesh(g, m); groundMesh.renderOrder = 1; scene.add(groundMesh); window.__ground = m;
+  // real planar mirror just under the street: neon, windows and headlights reflect in the wet asphalt
+  const mirror = new Reflector(new THREE.PlaneGeometry(N * CELL + 400, N * CELL + 400), {
+    textureWidth: Math.round((CAPTURE ? CW : innerWidth) * 0.5), textureHeight: Math.round((CAPTURE ? CH : innerHeight) * 0.5), color: 0x4a5164 });
+  mirror.rotation.x = -Math.PI / 2; mirror.position.y = -0.02; scene.add(mirror);
+  const origBR = mirror.onBeforeRender;
+  mirror.onBeforeRender = function (...args) { groundMesh.visible = false; origBR.apply(this, args); groundMesh.visible = true; };
 }
 
 // ---------------- buildings: instanced boxes with procedural lit windows ----------------
@@ -312,14 +322,18 @@ const signs = [];
 {
   const mats = [];
   SIGN_TEXTS.forEach((tx, i) => { const col = SIGN_COLS[i % SIGN_COLS.length]; const vert = tx.join("").length <= 5 && rnd() < 0.6;
-    mats.push({ vert, mat: new THREE.MeshBasicMaterial({ map: signTexture(tx, col, vert), color: new THREE.Color(2.2, 2.2, 2.2), side: THREE.DoubleSide, fog: true }) }); });
+    mats.push({ vert, mat: new THREE.MeshBasicMaterial({ map: signTexture(tx, col, vert), color: new THREE.Color(2.2, 2.2, 2.2), side: THREE.FrontSide, fog: true }) }); });
   const near = B.filter((b) => b.h > 30 && Math.abs(Math.abs(b.x - RXS) - b.w / 2) < CELL * 0.75 && Math.abs(b.z) < HALF * 0.75);
   near.forEach((b) => {
     const n = 1 + Math.floor(rnd() * 2);
     for (let k = 0; k < n; k++) {
       const m = mats[Math.floor(rnd() * mats.length)]; const w = m.vert ? 3.2 : 9, h = m.vert ? 12.8 : 3.4;
       const side = Math.sign(RXS - b.x) || 1;
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m.mat.clone());
+      const mat = m.mat.clone();
+      const mesh = new THREE.Group();
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); mesh.add(front);
+      if (m.vert) { const back = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); back.rotation.y = Math.PI; mesh.add(back); } // readable from both sides
+      mesh.material = mat;
       if (m.vert) { // blade sign sticking out from the facade
         mesh.position.set(b.x + side * (b.w / 2 + w / 2 + 0.2), 9 + rnd() * Math.min(40, b.h * 0.5), b.z + (rnd() - 0.5) * b.d * 0.7);
         mesh.rotation.y = 0;
@@ -434,6 +448,20 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(CAPTURE ? CW : innerWidth, CAPTURE ? CH : innerHeight), 0.85, 0.45, 0.32);
 composer.addPass(bloom);
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, amount: { value: 0.0022 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; uniform float amount; varying vec2 vUv;
+    float rand(vec2 c){ return fract(sin(dot(c, vec2(12.9898, 78.233)) + time * 7.1) * 43758.5453); }
+    void main(){
+      vec2 d = vUv - 0.5; float r2 = dot(d, d);
+      vec2 off = d * amount * (1.0 + 6.0 * r2);
+      vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      c *= mix(1.0, 0.55, smoothstep(0.12, 0.62, r2));          // vignette
+      c += (rand(vUv * 913.0) - 0.5) * 0.035;                   // film grain
+      gl_FragColor = vec4(c, 1.0);
+    }` });
+composer.addPass(grade);
 composer.addPass(new OutputPass());
 
 // ---------------- cameras: cinematic path + free fly ----------------
@@ -479,7 +507,7 @@ function fly(dt) {
 // ---------------- loop ----------------
 addEventListener("resize", () => { if (CAPTURE) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 function frame(t, dt) {
-  bldMat.uniforms.time.value = t;
+  bldMat.uniforms.time.value = t; grade.uniforms.time.value = t;
   updateCars(dt); updateDrones(t); updateFlyers(dt); updateSigns(t);
   const blink = (Math.sin(t * 3.0) > 0.6) ? 1 : 0.15; beacons.mat.color.setRGB(1 * blink + 0.05, 0.12 * blink, 0.12 * blink);
   if (mode === "cine") cinematic(t); else fly(dt);
