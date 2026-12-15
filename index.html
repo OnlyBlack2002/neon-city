@@ -20,6 +20,7 @@
   #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: #fff; background: radial-gradient(ellipse at center, rgba(10,20,50,.55), rgba(2,3,10,.85)); cursor: pointer; z-index: 5; }
   #start h1 { font-size: clamp(32px, 6vw, 72px); margin: 0 0 10px; letter-spacing: -1px; text-shadow: 0 0 30px #5bd6ff; }
   #start p { opacity: .8; margin: 4px; }
+  #start a { pointer-events: auto; }
   #start .btn { margin-top: 22px; padding: 12px 26px; border: 2px solid #5bd6ff; border-radius: 999px; font-weight: 800; letter-spacing: 2px; box-shadow: 0 0 30px rgba(91,214,255,.45); }
   .capture #hud, .capture #title, .capture #start, .clean #hud, .clean #title { display: none !important; }
   #fps { opacity: .6; }
@@ -34,8 +35,8 @@
 </head>
 <body>
 <div id="title">NEON CITY</div>
-<div id="start"><h1>NEON CITY</h1><p>A procedural 3D city, built by AI (Claude).</p><p>Watch the cinematic flight, or take control (press C / double-tap).</p><p style="opacity:.55;font-size:13px">Headphones on: rain, thunder and a synth score are generated live in your browser.</p><div class="btn">ENTER THE CITY</div></div>
-<div id="hud"><b>C</b> cinematic / free fly · <b>WASD</b> move · <b>Mouse</b> look · <b>Shift</b> boost · <b>Space/Ctrl</b> up/down<br><b>M</b> sound · <b>R</b> rain · <b>H</b> hide UI · <b>P</b> screenshot &nbsp; <span id="fps"></span></div>
+<div id="start"><h1>NEON CITY</h1><p>A rainy cyberpunk city — built live by AI (Claude) in 60 minutes.</p><p>Watch the cinematic flight, or take control (press C / double-tap).</p><p style="opacity:.55;font-size:13px">Headphones on: rain, thunder and a synth score are generated live in your browser.</p><div class="btn" id="enter">LOADING…</div><p style="margin-top:18px;font-size:13px;opacity:.6"><a href="https://github.com/OnlyBlack2002/neon-city" target="_blank" style="color:#5bd6ff">source + how it was built, minute by minute</a></p></div>
+<div id="hud"><b>C</b> cinematic / free fly · <b>WASD</b> move · <b>Mouse</b> look · <b>Shift</b> boost · <b>Space/Ctrl</b> up/down<br><b>M</b> sound · <b>R</b> rain · <b>H</b> hide UI · <b>P</b> screenshot &nbsp; <span id="fps"></span> &nbsp; <a href="https://github.com/OnlyBlack2002/neon-city" target="_blank" style="color:#5bd6ff">source</a></div>
 <script type="module">
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -922,7 +923,7 @@ function toggleMode() {
   if (mode === "cine") { mode = "fly"; const e = new THREE.Euler().setFromQuaternion(camera.quaternion, "YXZ"); yaw = e.y; pitch = e.x; renderer.domElement.requestPointerLock?.(); }
   else { mode = "cine"; document.exitPointerLock?.(); }
 }
-document.getElementById("start").addEventListener("click", () => { document.getElementById("start").style.display = "none"; });
+document.getElementById("start").addEventListener("click", (e) => { if (e.target.tagName === "A") return; document.getElementById("start").style.display = "none"; });
 renderer.domElement.addEventListener("click", () => { if (mode === "fly") renderer.domElement.requestPointerLock?.(); });
 addEventListener("mousemove", (e) => { if (mode !== "fly" || document.pointerLockElement !== renderer.domElement) return; yaw -= e.movementX * 0.0022; pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * 0.0022)); });
 function fly(dt) {
@@ -1026,6 +1027,7 @@ function frame(t, dt) {
 if (!CAPTURE) {
   const clock = new THREE.Clock(); let t = 0;
   renderer.setAnimationLoop(() => { const dt = Math.min(0.05, clock.getDelta()); t += dt; frame(t, dt); fpsTick(); });
+  requestAnimationFrame(() => { const e = document.getElementById("enter"); e.textContent = "ENTER THE CITY"; });
 } else {
   // deterministic capture: window.__renderFrame(i) renders frame i at 30 fps starting at ?t0 seconds
   const t0 = +params.get("t0") || 0;
