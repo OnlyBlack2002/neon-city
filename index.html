@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Neon City — built by Claude in 1 hour</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #02030a; overflow: hidden; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 16px; bottom: 16px; color: #cfe6ff; font-size: 13px; line-height: 1.5; background: rgba(4,8,20,.55); padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(91,214,255,.25); backdrop-filter: blur(6px); user-select: none; }
+  #hud b { color: #fff; }
+  #title { position: fixed; top: 14px; left: 0; right: 0; text-align: center; color: #fff; font-weight: 800; letter-spacing: 6px; font-size: 14px; opacity: .8; text-shadow: 0 0 18px #5bd6ff; pointer-events: none; }
+  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: #fff; background: radial-gradient(ellipse at center, rgba(10,20,50,.55), rgba(2,3,10,.85)); cursor: pointer; z-index: 5; }
+  #start h1 { font-size: clamp(32px, 6vw, 72px); margin: 0 0 10px; letter-spacing: -1px; text-shadow: 0 0 30px #5bd6ff; }
+  #start p { opacity: .8; margin: 4px; }
+  #start .btn { margin-top: 22px; padding: 12px 26px; border: 2px solid #5bd6ff; border-radius: 999px; font-weight: 800; letter-spacing: 2px; box-shadow: 0 0 30px rgba(91,214,255,.45); }
+  .capture #hud, .capture #title, .capture #start { display: none !important; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="title">NEON CITY</div>
+<div id="start"><h1>NEON CITY</h1><p>A procedural 3D city, built by AI in one hour.</p><p>Watch the cinematic flight, or take control.</p><div class="btn">CLICK TO FLY</div></div>
+<div id="hud"><b>C</b> cinematic / free fly &nbsp;·&nbsp; <b>WASD</b> move &nbsp;·&nbsp; <b>Mouse</b> look &nbsp;·&nbsp; <b>Shift</b> boost &nbsp;·&nbsp; <b>Space/Ctrl</b> up/down</div>
+<script type="module">
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+// ---------------- setup ----------------
+const params = new URLSearchParams(location.search);
+const CAPTURE = params.has("capture");               // deterministic frame capture mode
+const CW = +params.get("w") || 1080, CH = +params.get("h") || 1920;
+if (CAPTURE) document.body.classList.add("capture");
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: CAPTURE });
+renderer.setPixelRatio(CAPTURE ? 1 : Math.min(devicePixelRatio, 2));
+renderer.setSize(CAPTURE ? CW : innerWidth, CAPTURE ? CH : innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const FOG = new THREE.Color(0x070a1c);
+scene.fog = new THREE.FogExp2(FOG, 0.0021);
+const camera = new THREE.PerspectiveCamera(62, (CAPTURE ? CW / CH : innerWidth / innerHeight), 0.5, 2600);
+
+// seeded random (same city every time)
+let seed = 1337; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+// ---------------- city layout ----------------
+const BLOCK = 48, ROAD = 14, N = 22;          // N x N blocks
+const CELL = BLOCK + ROAD, HALF = (N * CELL) / 2;
+const centerDist = (x, z) => Math.hypot(x, z) / HALF;
+
+// sky dome with gradient + stars
+{
+  const g = new THREE.SphereGeometry(2400, 32, 16);
+  const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { time: { value: 0 } },
+    vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `varying vec3 vP;
+      float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
+      void main(){
+        float y = vP.y;
+        vec3 c = mix(vec3(0.006,0.008,0.025), vec3(0.0006,0.0008,0.003), smoothstep(0.0, 0.5, y));
+        c += vec3(0.09,0.03,0.14) * pow(1.0 - abs(y), 14.0) * 0.5;   // horizon glow (city light pollution)
+        vec3 q = floor(vP * 420.0); float s = step(0.9985, h(q)) * smoothstep(0.05, 0.4, y);
+        c += vec3(s);
+        gl_FragColor = vec4(c, 1.0);
+      }` });
+  scene.add(new THREE.Mesh(g, m));
+}
+// moon
+{
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), new THREE.MeshBasicMaterial({ color: 0xdfe8ff, fog: false }));
+  moon.position.set(-900, 700, -1500); scene.add(moon);
+}
+
+// ground: asphalt + glowing lane lines generated procedurally in the shader
+{
+  const g = new THREE.PlaneGeometry(N * CELL + 400, N * CELL + 400); g.rotateX(-Math.PI / 2);
+  const m = new THREE.ShaderMaterial({
+    uniforms: { cell: { value: CELL }, road: { value: ROAD }, half: { value: HALF }, fogColor: { value: FOG }, fogDensity: { value: 0.0021 } },
+    vertexShader: `varying vec3 vW; varying float vDepth; void main(){ vec4 w = modelMatrix*vec4(position,1.); vW = w.xyz; vec4 mv = viewMatrix*w; vDepth = -mv.z; gl_Position = projectionMatrix*mv; }`,
+    fragmentShader: `uniform float cell, road, half; uniform vec3 fogColor; uniform float fogDensity; varying vec3 vW; varying float vDepth;
+      void main(){
+        vec2 p = vW.xz + half;
+        vec2 f = mod(p, cell);
+        bool inRoadX = f.x < road; bool inRoadZ = f.y < road;
+        vec3 col = vec3(0.004, 0.0045, 0.007);                    // sidewalk / lot
+        if (inRoadX || inRoadZ) {
+          col = vec3(0.0018, 0.002, 0.003);                        // asphalt
+          float cx = abs(f.x - road * 0.5), cz = abs(f.y - road * 0.5);
+          float dashX = step(0.5, fract(p.y / 8.0)), dashZ = step(0.5, fract(p.x / 8.0));
+          if (inRoadX && !inRoadZ && cx < 0.18) col += vec3(1.0, 0.75, 0.25) * 0.35 * dashX;
+          if (inRoadZ && !inRoadX && cz < 0.18) col += vec3(1.0, 0.75, 0.25) * 0.35 * dashZ;
+          // wet-street reflections hint
+          col += vec3(0.01, 0.016, 0.03) * 0.25;
+          // sodium street-light glow along the kerbs (makes the grid glow from the air)
+          float ex = inRoadX ? min(f.x, road - f.x) : 99.0, ez = inRoadZ ? min(f.y, road - f.y) : 99.0;
+          float e = min(ex, ez);
+          float lamp = 0.6 + 0.4 * smoothstep(0.3, 0.0, abs(fract((inRoadX ? p.y : p.x) / 18.0) - 0.5));
+          col += vec3(1.0, 0.55, 0.18) * exp(-e * 0.45) * 0.16 * lamp;
+        } else {
+          float edge = min(min(f.x - road, cell - f.x), min(f.y - road, cell - f.y));
+          if (edge < 0.4) col = vec3(0.15, 0.5, 0.9) * 0.25;      // neon curb
+        }
+        float fogF = 1.0 - exp(-fogDensity*fogDensity*vDepth*vDepth);
+        gl_FragColor = vec4(mix(col, fogColor, fogF), 1.0);
+      }` });
+  scene.add(new THREE.Mesh(g, m));
+}
+
+// ---------------- buildings: instanced boxes with procedural lit windows ----------------
+const bldGeo = new THREE.BoxGeometry(1, 1, 1); bldGeo.translate(0, 0.5, 0);
+const bldMat = new THREE.ShaderMaterial({
+  uniforms: { fogColor: { value: FOG }, fogDensity: { value: 0.0021 }, time: { value: 0 } },
+  vertexShader: `
+    attribute vec3 aTint; attribute float aSeed; attribute vec3 aSize;
+    varying vec3 vW; varying vec3 vN; varying vec3 vTint; varying float vSeed; varying float vDepth; varying vec3 vLocal; varying vec3 vSize;
+    void main(){
+      vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+      vW = w.xyz; vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+      vTint = aTint; vSeed = aSeed; vLocal = position; vSize = aSize;
+      vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform vec3 fogColor; uniform float fogDensity; uniform float time;
+    varying vec3 vW; varying vec3 vN; varying vec3 vTint; varying float vSeed; varying float vDepth; varying vec3 vLocal; varying vec3 vSize;
+    float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)) + vSeed * 91.7) * 43758.5453); }
+    void main(){
+      vec3 n = normalize(vN);
+      vec3 base = vec3(0.0035, 0.004, 0.006) + vTint * 0.002;
+      vec3 col = base;
+      bool roof = n.y > 0.5;
+      if (!roof) {
+        // façade coordinates in metres
+        float u = (abs(n.x) > 0.5) ? vLocal.z * vSize.z : vLocal.x * vSize.x;
+        float v = vLocal.y * vSize.y;
+        vec2 cell = vec2(floor(u / 3.2), floor(v / 3.6));
+        vec2 f = vec2(fract(u / 3.2), fract(v / 3.6));
+        float win = step(0.18, f.x) * step(f.x, 0.82) * step(0.25, f.y) * step(f.y, 0.8);
+        float lit = step(0.7, h2(cell + floor(n.xz * 7.0)));
+        float flick = step(0.995, h2(cell + floor(time * 0.5)));                  // rare on/off changes
+        lit = abs(lit - flick);
+        vec3 warm = mix(vec3(1.0, 0.72, 0.38), vec3(0.75, 0.88, 1.0), step(0.6, h2(cell * 1.7)));
+        col += win * lit * warm * (0.24 + 0.3 * h2(cell * 3.1)) * (0.6 + 0.8 * step(0.93, h2(cell * 5.3)));
+        col += win * (1.0 - lit) * vec3(0.005, 0.007, 0.012);
+        // neon stripe accent on some towers
+        float stripe = step(0.85, fract(vSeed * 13.0)) * smoothstep(0.12, 0.0, abs(fract(v / 24.0) - 0.5));
+        col += stripe * vTint * 0.9;
+        // ground floor shops glow
+        col += smoothstep(5.0, 0.0, v) * vTint * 0.3;
+      } else {
+        col = vec3(0.003, 0.0035, 0.005);
+        // rooftop beacon ring for tall towers
+        float edge = max(abs(vLocal.x), abs(vLocal.z));
+        col += step(0.47, edge) * vTint * step(120.0, vSize.y) * 1.5;
+      }
+      // fake sky light on the facade
+      col += vec3(0.004, 0.005, 0.012) * (0.5 + 0.5 * n.z);  // faint moonlight on one side
+      float fogF = 1.0 - exp(-fogDensity * fogDensity * vDepth * vDepth);
+      gl_FragColor = vec4(mix(col, fogColor, fogF), 1.0);
+    }`,
+});
+const tints = [new THREE.Color(0x5bd6ff), new THREE.Color(0xff4fd8), new THREE.Color(0xffa24a), new THREE.Color(0x8a7bff), new THREE.Color(0x4cf0a0)];
+const B = [];
+for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+  const bx = -HALF + i * CELL + ROAD, bz = -HALF + j * CELL + ROAD;
+  const cx = bx + BLOCK / 2, cz = bz + BLOCK / 2;
+  const d = centerDist(cx, cz);
+  if (rnd() < 0.05 && d > 0.25) continue;                       // the odd park / empty lot
+  // subdivide the block into 1..4 lots
+  const splits = rnd() < 0.5 ? 2 : (rnd() < 0.5 ? 1 : 3);
+  const lot = BLOCK / splits;
+  for (let a = 0; a < splits; a++) for (let b = 0; b < splits; b++) {
+    const w = lot * (0.62 + rnd() * 0.3), dd = lot * (0.62 + rnd() * 0.3);
+    const downtown = Math.max(0, 1 - d * 1.35);
+    let hgt = 12 + Math.pow(rnd(), 2.2) * 60 + downtown * downtown * (80 + rnd() * 260);
+    if (rnd() < 0.03 && d < 0.4) hgt *= 1.6;                    // a few supertalls
+    B.push({ x: bx + lot * (a + 0.5), z: bz + lot * (b + 0.5), w, d: dd, h: hgt, tint: tints[Math.floor(rnd() * tints.length)], seed: rnd() });
+    if (hgt > 90 && rnd() < 0.55)                               // setback tier on top
+      B.push({ x: bx + lot * (a + 0.5), z: bz + lot * (b + 0.5), w: w * 0.62, d: dd * 0.62, h: hgt * (1.12 + rnd() * 0.2), tint: tints[Math.floor(rnd() * tints.length)], seed: rnd() });
+  }
+}
+{
+  const mesh = new THREE.InstancedMesh(bldGeo, bldMat, B.length);
+  const tintA = new Float32Array(B.length * 3), seedA = new Float32Array(B.length), sizeA = new Float32Array(B.length * 3);
+  const m4 = new THREE.Matrix4();
+  B.forEach((b, i) => {
+    m4.makeScale(b.w, b.h, b.d); m4.setPosition(b.x, 0, b.z); mesh.setMatrixAt(i, m4);
+    tintA.set([b.tint.r, b.tint.g, b.tint.b], i * 3); seedA[i] = b.seed; sizeA.set([b.w, b.h, b.d], i * 3);
+  });
+  bldGeo.setAttribute("aTint", new THREE.InstancedBufferAttribute(tintA, 3));
+  bldGeo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seedA, 1));
+  bldGeo.setAttribute("aSize", new THREE.InstancedBufferAttribute(sizeA, 3));
+  scene.add(mesh);
+}
+// antenna masts with blinking red aircraft lights on the tallest towers
+const beacons = [];
+{
+  const tall = B.filter((b) => b.h > 160).slice(0, 60);
+  const mastGeo = new THREE.CylinderGeometry(0.4, 0.6, 1, 6); mastGeo.translate(0, 0.5, 0);
+  const masts = new THREE.InstancedMesh(mastGeo, new THREE.MeshBasicMaterial({ color: 0x222633 }), tall.length);
+  const lightGeo = new THREE.SphereGeometry(1.1, 8, 6);
+  const lights = new THREE.InstancedMesh(lightGeo, new THREE.MeshBasicMaterial({ color: 0xff2a2a }), tall.length);
+  const m4 = new THREE.Matrix4();
+  tall.forEach((b, i) => {
+    const mh = 14 + rnd() * 26;
+    m4.makeScale(1, mh, 1); m4.setPosition(b.x, b.h, b.z); masts.setMatrixAt(i, m4);
+    m4.makeTranslation(b.x, b.h + mh, b.z); lights.setMatrixAt(i, m4);
+    beacons.push(rnd() * 6.28);
+  });
+  scene.add(masts, lights); beacons.mesh = lights; beacons.mat = lights.material;
+}
+
+// ---------------- traffic: instanced cars with head/tail lights ----------------
+const CARS = 1400;
+const carGeo = new THREE.BoxGeometry(1.9, 1.3, 4.2); carGeo.translate(0, 0.65, 0);
+const cars = new THREE.InstancedMesh(carGeo, new THREE.MeshBasicMaterial({ color: 0x0b0d14 }), CARS);
+const headGeo = new THREE.PlaneGeometry(1.7, 0.35);
+const heads = new THREE.InstancedMesh(headGeo, new THREE.MeshBasicMaterial({ color: 0xfff3d6, side: THREE.DoubleSide }), CARS);
+const tails = new THREE.InstancedMesh(headGeo, new THREE.MeshBasicMaterial({ color: 0xff2030, side: THREE.DoubleSide }), CARS);
+scene.add(cars, heads, tails);
+const carState = [];
+for (let i = 0; i < CARS; i++) {
+  const axis = rnd() < 0.5 ? 0 : 1;                                 // 0 = drives along z, 1 = along x
+  const line = Math.floor(rnd() * N);
+  const dir = rnd() < 0.5 ? 1 : -1;
+  const lane = (dir > 0 ? 1 : -1) * (ROAD * 0.25);
+  carState.push({ axis, off: -HALF + line * CELL + ROAD / 2 + lane, pos: (rnd() - 0.5) * 2 * HALF, dir, speed: 14 + rnd() * 16 });
+}
+const dummy = new THREE.Object3D();
+function updateCars(dt) {
+  for (let i = 0; i < CARS; i++) {
+    const c = carState[i];
+    c.pos += c.dir * c.speed * dt;
+    if (c.pos > HALF) c.pos -= 2 * HALF; if (c.pos < -HALF) c.pos += 2 * HALF;
+    const x = c.axis ? c.pos : c.off, z = c.axis ? c.off : c.pos;
+    const ry = c.axis ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI);
+    dummy.position.set(x, 0, z); dummy.rotation.set(0, ry, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+    cars.setMatrixAt(i, dummy.matrix);
+    const fx = Math.sin(ry), fz = Math.cos(ry);
+    dummy.position.set(x + fx * 2.12, 0.75, z + fz * 2.12); dummy.updateMatrix(); heads.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(x - fx * 2.12, 0.8, z - fz * 2.12); dummy.updateMatrix(); tails.setMatrixAt(i, dummy.matrix);
+  }
+  cars.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = tails.instanceMatrix.needsUpdate = true;
+}
+
+// ---------------- flying drones / light particles above the city ----------------
+const DR = 260;
+const drones = new THREE.InstancedMesh(new THREE.SphereGeometry(0.9, 8, 6), new THREE.MeshBasicMaterial({ color: 0x5bd6ff }), DR);
+const droneState = [];
+for (let i = 0; i < DR; i++) droneState.push({ r: 80 + rnd() * HALF * 0.9, a: rnd() * 6.28, y: 60 + rnd() * 220, s: (0.02 + rnd() * 0.05) * (rnd() < 0.5 ? 1 : -1), c: tints[Math.floor(rnd() * tints.length)] });
+droneState.forEach((d, i) => drones.setColorAt(i, d.c));
+scene.add(drones);
+function updateDrones(t) {
+  for (let i = 0; i < DR; i++) {
+    const d = droneState[i]; const a = d.a + t * d.s;
+    dummy.position.set(Math.cos(a) * d.r, d.y + Math.sin(t * 0.7 + i) * 4, Math.sin(a) * d.r); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
+    drones.setMatrixAt(i, dummy.matrix);
+  }
+  drones.instanceMatrix.needsUpdate = true;
+}
+
+// ---------------- post: bloom ----------------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(CAPTURE ? CW : innerWidth, CAPTURE ? CH : innerHeight), 0.85, 0.45, 0.32);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ---------------- cameras: cinematic path + free fly ----------------
+// cinematic: smooth closed spline weaving between towers, down to street level and back up
+const RX = -HALF + 10 * CELL + ROAD / 2;          // centre line of a downtown avenue
+const pathPts = [
+  [-HALF * 0.85, 320, -HALF * 0.85], [RX - 120, 260, -HALF * 0.75], [RX, 190, -HALF * 0.55], [RX, 40, -HALF * 0.32],
+  [RX, 14, -CELL * 2], [RX, 13, CELL * 2], [RX, 45, HALF * 0.32], [RX, 210, HALF * 0.55],
+  [HALF * 0.45, 300, HALF * 0.7], [HALF * 0.85, 340, 0], [HALF * 0.55, 330, -HALF * 0.8],
+].map((p) => new THREE.Vector3(...p));
+const curve = new THREE.CatmullRomCurve3(pathPts, true, "centripetal", 0.5);
+const LOOP = 75; // seconds per loop
+function cinematic(t) {
+  const u = (t / LOOP) % 1;
+  const p = curve.getPointAt(u), q = curve.getPointAt((u + 0.012) % 1);
+  camera.position.copy(p);
+  const look = q.clone().lerp(new THREE.Vector3(0, 40, 0), THREE.MathUtils.smoothstep(p.y, 120, 260) * 0.45);
+  look.y = Math.min(look.y, p.y - 2 - p.y * 0.12);                 // never tilt up into the empty sky
+  camera.lookAt(look);
+}
+// free fly (pointer lock)
+let mode = "cine"; const keys = {}; let yaw = 0, pitch = -0.15; const vel = new THREE.Vector3();
+addEventListener("keydown", (e) => { keys[e.code] = true; if (e.code === "KeyC") toggleMode(); });
+addEventListener("keyup", (e) => { keys[e.code] = false; });
+function toggleMode() {
+  if (mode === "cine") { mode = "fly"; const e = new THREE.Euler().setFromQuaternion(camera.quaternion, "YXZ"); yaw = e.y; pitch = e.x; renderer.domElement.requestPointerLock?.(); }
+  else { mode = "cine"; document.exitPointerLock?.(); }
+}
+document.getElementById("start").addEventListener("click", () => { document.getElementById("start").style.display = "none"; });
+renderer.domElement.addEventListener("click", () => { if (mode === "fly") renderer.domElement.requestPointerLock?.(); });
+addEventListener("mousemove", (e) => { if (mode !== "fly" || document.pointerLockElement !== renderer.domElement) return; yaw -= e.movementX * 0.0022; pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * 0.0022)); });
+function fly(dt) {
+  camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
+  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), r = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  const acc = new THREE.Vector3(); const sp = keys.ShiftLeft || keys.ShiftRight ? 260 : 70;
+  if (keys.KeyW) acc.add(f); if (keys.KeyS) acc.sub(f); if (keys.KeyD) acc.add(r); if (keys.KeyA) acc.sub(r);
+  if (keys.Space) acc.y += 1; if (keys.ControlLeft) acc.y -= 1;
+  if (acc.lengthSq()) acc.normalize().multiplyScalar(sp);
+  vel.lerp(acc, Math.min(1, dt * 4)); camera.position.addScaledVector(vel, dt);
+  camera.position.y = Math.max(2.5, camera.position.y);
+}
+
+// ---------------- loop ----------------
+addEventListener("resize", () => { if (CAPTURE) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+function frame(t, dt) {
+  bldMat.uniforms.time.value = t;
+  updateCars(dt); updateDrones(t);
+  const blink = (Math.sin(t * 3.0) > 0.6) ? 1 : 0.15; beacons.mat.color.setRGB(1 * blink + 0.05, 0.12 * blink, 0.12 * blink);
+  if (mode === "cine") cinematic(t); else fly(dt);
+  composer.render();
+}
+if (!CAPTURE) {
+  const clock = new THREE.Clock(); let t = 0;
+  renderer.setAnimationLoop(() => { const dt = Math.min(0.05, clock.getDelta()); t += dt; frame(t, dt); });
+} else {
+  // deterministic capture: window.__renderFrame(i) renders frame i at 30 fps starting at ?t0 seconds
+  const t0 = +params.get("t0") || 0;
+  window.__renderFrame = (i) => { frame(t0 + i / 30, 1 / 30); return renderer.domElement.toDataURL("image/jpeg", 0.92); };
+  window.__ready = true;
+}
+</script>
+</body>
+</html>
