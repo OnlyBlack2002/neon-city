@@ -179,7 +179,7 @@ let skyMat, skyMesh;
   // real planar mirror just under the street: neon, windows and headlights reflect in the wet asphalt
   const mirror = new Reflector(new THREE.PlaneGeometry(N * CELL + 400, N * CELL + 400), {
     textureWidth: Math.round((CAPTURE ? CW : innerWidth) * (MOBILE ? 0.3 : 0.5)), textureHeight: Math.round((CAPTURE ? CH : innerHeight) * (MOBILE ? 0.3 : 0.5)), color: 0x5c6680 });
-  mirror.rotation.x = -Math.PI / 2; mirror.position.y = -0.02; scene.add(mirror);
+  mirror.rotation.x = -Math.PI / 2; mirror.position.y = -0.02; scene.add(mirror); window.__mirror = mirror;
   const origBR = mirror.onBeforeRender;
   mirror.onBeforeRender = function (...args) { groundMesh.visible = false; origBR.apply(this, args); groundMesh.visible = true; };
 }
@@ -1106,7 +1106,8 @@ function fpsTick() { fpsN++; const now = performance.now(); if (now - fpsT > 100
   // auto quality: drop pixel ratio and rain density if the device struggles
   if (fpsN < 35 && quality > 0) { if (++lowCount >= 3) { quality--; lowCount = 0;
       renderer.setPixelRatio(quality === 1 ? 1 : 0.75); composer.setPixelRatio?.(quality === 1 ? 1 : 0.75);
-      rainGeo.setDrawRange(0, quality === 1 ? 9000 : 6000); } } else lowCount = 0;
+      rainGeo.setDrawRange(0, quality === 1 ? 9000 : 6000);
+      if (quality === 0 && window.__mirror) { window.__mirror.visible = false; window.__ground.transparent = false; window.__ground.needsUpdate = true; } } } else lowCount = 0;
   fpsN = 0; fpsT = now; } }
 
 // ---------------- loop ----------------
