@@ -372,6 +372,42 @@ function updatePeds(t, dt) {
   pedBody.instanceMatrix.needsUpdate = umbs.instanceMatrix.needsUpdate = true;
 }
 
+// neon torii gates spanning the avenue + strings of paper lanterns hung between the facades
+const lanterns = [];
+{
+  const gateMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.22, 0.1) });
+  const gateDark = new THREE.MeshBasicMaterial({ color: 0x120607 });
+  [-170, -40, 90].forEach((gz) => {
+    const g = new THREE.Group(); g.position.set(RXS, 0, gz);
+    const span = ROAD + 5, H = 19;
+    for (const sx of [-span / 2, span / 2]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, H, 10), gateDark); post.position.set(sx, H / 2, 0); g.add(post);
+      const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, H, 6), gateMat); glow.position.set(sx, H / 2, 0.62); g.add(glow); }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(span + 6, 1.1, 1.6), gateMat); top.position.y = H + 0.4; g.add(top);
+    const top2 = new THREE.Mesh(new THREE.BoxGeometry(span + 2.5, 0.6, 1.1), gateMat); top2.position.y = H - 2.4; g.add(top2);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(span + 8, 0.5, 2.2), gateDark); cap.position.y = H + 1.2; g.add(cap);
+    scene.add(g);
+  });
+  // lantern strings: catenaries across the avenue, lanterns swing slightly in the wind
+  const lanGeo = new THREE.SphereGeometry(0.34, 10, 8); lanGeo.scale(1, 1.3, 1);
+  const LS = 16, PER = 11;
+  const lanM = new THREE.InstancedMesh(lanGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), LS * PER);
+  const wirePts = [];
+  const lcol = [new THREE.Color(1.25, 0.25, 0.12), new THREE.Color(1.25, 0.65, 0.15), new THREE.Color(1.05, 0.15, 0.65)];
+  for (let k = 0; k < LS; k++) {
+    const z = -230 + k * 21 + rnd() * 6, y0 = 11 + rnd() * 9, sag = 2 + rnd() * 2, half = ROAD / 2 + 2.5;
+    const col = lcol[k % lcol.length];
+    for (let j = 0; j <= 20; j++) { const u = j / 20, x = RXS - half + u * 2 * half, y = y0 - sag * 4 * u * (1 - u); wirePts.push(x, y, z); if (j > 0 && j < 20) wirePts.push(x, y, z); }
+    for (let j = 0; j < PER; j++) { const u = (j + 0.5) / PER; lanterns.push({ x: RXS - half + u * 2 * half, y: y0 - sag * 4 * u * (1 - u) - 0.7, z, ph: rnd() * 6.28 }); lanM.setColorAt(k * PER + j, col); }
+  }
+  const wg = new THREE.BufferGeometry(); wg.setAttribute("position", new THREE.Float32BufferAttribute(wirePts, 3));
+  scene.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x1a1a22 })));
+  scene.add(lanM); lanterns.mesh = lanM;
+}
+function updateLanterns(t) {
+  lanterns.forEach((l, i) => { dummy.position.set(l.x, l.y + Math.sin(t * 1.3 + l.ph) * 0.06, l.z + Math.sin(t * 0.9 + l.ph) * 0.15); dummy.rotation.set(Math.sin(t * 1.1 + l.ph) * 0.1, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); lanterns.mesh.setMatrixAt(i, dummy.matrix); });
+  lanterns.mesh.instanceMatrix.needsUpdate = true;
+}
+
 // steam rising from manholes along the avenue
 const STEAM = 16, PUFFS = 18;
 const steamGeo = new THREE.BufferGeometry();
@@ -929,7 +965,7 @@ function fpsTick() { fpsN++; const now = performance.now(); if (now - fpsT > 100
 addEventListener("resize", () => { if (CAPTURE) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 function frame(t, dt) {
   bldMat.uniforms.time.value = t; grade.uniforms.time.value = t; steamMat.uniforms.time.value = t;
-  updateCars(dt); updateDrones(t); updateFlyers(dt); updateSigns(t); updateTrain(t); updatePlane(t); updateTraffic(t); updatePeds(t, dt); updateBillboards(t);
+  updateCars(dt); updateDrones(t); updateFlyers(dt); updateSigns(t); updateTrain(t); updatePlane(t); updateTraffic(t); updatePeds(t, dt); updateBillboards(t); updateLanterns(t);
   searchlights.forEach((s) => { s.beam.rotation.set(0.35 + 0.15 * Math.sin(t * s.sp * 1.3 + s.ph), t * s.sp + s.ph, 0, "YXZ"); });
   screens.forEach((m) => (m.uniforms.time.value = t));
   const blink = (Math.sin(t * 3.0) > 0.6) ? 1 : 0.15; beacons.mat.color.setRGB(1 * blink + 0.05, 0.12 * blink, 0.12 * blink);
