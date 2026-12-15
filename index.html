@@ -35,8 +35,8 @@
 </head>
 <body>
 <div id="title">NEON CITY</div>
-<div id="start"><h1>NEON CITY</h1><p>A rainy cyberpunk city — built live by AI (Claude) in 60 minutes.</p><p>Watch the cinematic flight, or take control (press C / double-tap).</p><p style="opacity:.55;font-size:13px">Headphones on: rain, thunder and a synth score are generated live in your browser.</p><div class="btn" id="enter">LOADING…</div><p style="margin-top:18px;font-size:13px;opacity:.6"><a href="https://github.com/OnlyBlack2002/neon-city" target="_blank" style="color:#5bd6ff">source + how it was built, minute by minute</a></p></div>
-<div id="hud"><b>C</b> cinematic / free fly · <b>WASD</b> move · <b>Mouse</b> look · <b>Shift</b> boost · <b>Space/Ctrl</b> up/down<br><b>M</b> sound · <b>R</b> rain · <b>H</b> hide UI · <b>P</b> screenshot &nbsp; <span id="fps"></span> &nbsp; <a href="https://github.com/OnlyBlack2002/neon-city" target="_blank" style="color:#5bd6ff">source</a></div>
+<div id="start"><h1>NEON CITY</h1><p>A rainy cyberpunk city — built live by AI (Claude) in 60 minutes.</p><p>Watch the cinematic flight, or take control (press C on keyboard · double-tap on phone, then drag to look and hold to fly).</p><p style="opacity:.55;font-size:13px">Headphones on: rain, thunder and a synth score are generated live in your browser.</p><div class="btn" id="enter">LOADING…</div><p style="margin-top:18px;font-size:13px;opacity:.6"><a href="https://github.com/OnlyBlack2002/neon-city" target="_blank" style="color:#5bd6ff">source + how it was built, minute by minute</a></p></div>
+<div id="hud"><b>C</b> cinematic / free fly · <b>WASD</b> move · <b>Mouse</b> look · <b>Shift</b> boost · <b>Space/Ctrl</b> up/down<br><b>M</b> sound · <b>R</b> rain · <b>H</b> hide UI · <b>P</b> screenshot · <b>F</b> fullscreen &nbsp; <span id="fps"></span> &nbsp; <a href="https://github.com/OnlyBlack2002/neon-city" target="_blank" style="color:#5bd6ff">source</a></div>
 <script type="module">
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -1088,6 +1088,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyM") { if (!audio.ctx) startAudio(); else setAudio(!audio.on); }
   if (e.code === "KeyR") { rainOn = !rainOn; rain.visible = rainOn; if (audio.rainG) audio.rainG.gain.value = rainOn ? 0.22 : 0; }
   if (e.code === "KeyH") document.body.classList.toggle("clean");
+  if (e.code === "KeyF") { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); }
   if (e.code === "KeyP") { composer.render(); const a = document.createElement("a"); a.download = "neon-city.png"; a.href = renderer.domElement.toDataURL("image/png"); a.click(); }
 });
 document.getElementById("start").addEventListener("click", () => { if (!CAPTURE) startAudio(); });

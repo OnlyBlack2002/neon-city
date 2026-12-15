@@ -32,6 +32,7 @@
 | `R` | rain on/off |
 | `H` | hide UI |
 | `P` | save a screenshot |
+| `F` | fullscreen |
 
 ## The hour, commit by commit
 The task was simply: *"build a 3D city in the browser, you have one hour"* — and to keep improving it for the whole hour.
