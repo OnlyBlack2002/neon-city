@@ -390,6 +390,19 @@ const steamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false
   fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, d) * vA; gl_FragColor = vec4(vec3(0.55, 0.6, 0.75) * 0.6, a); }` });
 const steam = new THREE.Points(steamGeo, steamMat); steam.frustumCulled = false; scene.add(steam);
 
+// glowing spires on the 14 tallest towers
+{
+  const top = B.slice().sort((a, b) => b.h - a.h).slice(0, 14);
+  const spGeo = new THREE.ConeGeometry(1, 1, 8); spGeo.translate(0, 0.5, 0);
+  const sp = new THREE.InstancedMesh(spGeo, new THREE.MeshBasicMaterial({ color: 0x0c0e15 }), top.length);
+  const tipGeo = new THREE.SphereGeometry(1.2, 10, 8);
+  const tips = new THREE.InstancedMesh(tipGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), top.length);
+  const m4 = new THREE.Matrix4();
+  top.forEach((b, i) => { const r = Math.min(b.w, b.d) * 0.22, h = 30 + rnd() * 50;
+    m4.makeScale(r, h, r); m4.setPosition(b.x, b.h, b.z); sp.setMatrixAt(i, m4);
+    m4.makeTranslation(b.x, b.h + h, b.z); tips.setMatrixAt(i, m4); tips.setColorAt(i, b.tint.clone().multiplyScalar(3)); });
+  scene.add(sp, tips);
+}
 // antenna masts with blinking red aircraft lights on the tallest towers
 const beacons = [];
 {
@@ -567,12 +580,14 @@ const signs = [];
   const mats = [];
   SIGN_TEXTS.forEach((tx, i) => { const col = SIGN_COLS[i % SIGN_COLS.length]; const vert = tx.join("").length <= 5 && rnd() < 0.6;
     mats.push({ vert, mat: new THREE.MeshBasicMaterial({ map: signTexture(tx, col, vert), color: new THREE.Color(2.2, 2.2, 2.2), side: THREE.FrontSide, fog: true }) }); });
-  const near = B.filter((b) => b.h > 30 && Math.abs(Math.abs(b.x - RXS) - b.w / 2) < CELL * 0.75 && Math.abs(b.z) < HALF * 0.75);
+  const nearAve = B.filter((b) => b.h > 30 && Math.abs(Math.abs(b.x - RXS) - b.w / 2) < CELL * 0.75 && Math.abs(b.z) < HALF * 0.75);
+  const downtown = B.filter((b) => b.h > 40 && centerDist(b.x, b.z) < 0.55 && !nearAve.includes(b) && rnd() < 0.35);
+  const near = nearAve.concat(downtown);
   near.forEach((b) => {
     const n = 1 + Math.floor(rnd() * 2);
     for (let k = 0; k < n; k++) {
       const m = mats[Math.floor(rnd() * mats.length)]; const w = m.vert ? 3.2 : 9, h = m.vert ? 12.8 : 3.4;
-      const side = Math.sign(RXS - b.x) || 1;
+      const side = nearAve.includes(b) ? (Math.sign(RXS - b.x) || 1) : (rnd() < 0.5 ? 1 : -1);
       const mat = m.mat.clone();
       const mesh = new THREE.Group();
       const front = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); mesh.add(front);
@@ -777,6 +792,9 @@ function cinematic(t) {
   look.y = Math.min(look.y, p.y - 2 - p.y * 0.12);                 // never tilt up into the empty sky
   const dH = p.distanceTo(HP); if (dH < 320) look.lerp(HP, THREE.MathUtils.smoothstep(320 - dH, 0, 140) * 0.85);   // admire the hologram
   camera.lookAt(look);
+  // subtle handheld drone shake
+  camera.rotateZ(Math.sin(t * 0.7) * 0.012 + Math.sin(t * 2.3) * 0.003);
+  camera.rotateX(Math.sin(t * 1.9 + 1.3) * 0.0025);
 }
 // free fly (pointer lock)
 let mode = "cine"; const keys = {}; let yaw = 0, pitch = -0.15; const vel = new THREE.Vector3();
