@@ -72,6 +72,9 @@ The task was simply: *"build a 3D city in the browser, you have one hour"* — a
 | 19:40 | Distant synthesised siren, 12 tall LED ad ribbons |
 | 19:41 | Endless suburbs: 3,000 more buildings to the horizon; fullscreen; fresh previews |
 | 19:42 | Lightning flashes light up the whole skyline |
+| 19:43 | Twinkling stars, searchlight beams fade near the camera |
+| 19:44 | Auto quality drops reflections on weak devices, hologram glitches |
+| 19:45 | Shooting stars |
 | 19:50 | ⏱ Hour over (60 minutes of work + 15 min crash pause added back) |
 
 (See the git history for every step.)
