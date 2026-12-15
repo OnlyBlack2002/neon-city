@@ -187,7 +187,7 @@ let skyMat, skyMesh;
 // ---------------- buildings: instanced boxes with procedural lit windows ----------------
 const bldGeo = new THREE.BoxGeometry(1, 1, 1); bldGeo.translate(0, 0.5, 0);
 const bldMat = new THREE.ShaderMaterial({
-  uniforms: { fogColor: { value: FOG }, fogDensity: { value: 0.0021 }, time: { value: 0 } },
+  uniforms: { fogColor: { value: FOG }, fogDensity: { value: 0.0021 }, time: { value: 0 }, flash: { value: 0 } },
   vertexShader: `
     attribute vec3 aTint; attribute float aSeed; attribute vec3 aSize;
     varying vec3 vW; varying vec3 vN; varying vec3 vTint; varying float vSeed; varying float vDepth; varying vec3 vLocal; varying vec3 vSize;
@@ -198,7 +198,7 @@ const bldMat = new THREE.ShaderMaterial({
       vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv;
     }`,
   fragmentShader: `
-    uniform vec3 fogColor; uniform float fogDensity; uniform float time;
+    uniform vec3 fogColor; uniform float fogDensity; uniform float time; uniform float flash;
     varying vec3 vW; varying vec3 vN; varying vec3 vTint; varying float vSeed; varying float vDepth; varying vec3 vLocal; varying vec3 vSize;
     float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)) + vSeed * 91.7) * 43758.5453); }
     void main(){
@@ -252,6 +252,7 @@ const bldMat = new THREE.ShaderMaterial({
       }
       // fake sky light on the facade
       col += vec3(0.004, 0.005, 0.012) * (0.5 + 0.5 * n.z);  // faint moonlight on one side
+      col += vec3(0.11, 0.12, 0.19) * flash * (0.25 + 0.75 * max(n.y, 0.0) + 0.5 * smoothstep(0.0, 300.0, vW.y));   // lightning lights up the skyline
       float fogF = 1.0 - exp(-fogDensity * fogDensity * vDepth * vDepth);
       gl_FragColor = vec4(mix(col, fogColor, fogF), 1.0);
     }`,
@@ -1128,6 +1129,7 @@ function frame(t, dt) {
   rainMat.uniforms.density.value = 0.35 + 0.65 * storm; rainMat.uniforms.wind.value = Math.sin(t * 0.23) * 0.5 + Math.sin(t * 0.71) * 0.2;
   if (audio.rainG && rainOn) audio.rainG.gain.value = 0.1 + 0.2 * storm;
   rainMat.uniforms.time.value = t; rainMat.uniforms.camPos.value.copy(camera.position); rainMat.uniforms.flash.value = fl;
+  bldMat.uniforms.flash.value = fl;
   window.__ground.uniforms.camPos.value.copy(camera.position); window.__ground.uniforms.flash.value = fl; window.__ground.uniforms.rainT.value = rainOn ? t : 0;
   skyMat.uniforms.flash.value = fl; skyMat.uniforms.time.value = t; skyMesh.position.copy(camera.position);
   composer.render();
