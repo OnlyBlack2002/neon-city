@@ -9,7 +9,7 @@
 ![Aerial](media/preview_aerial.jpg)
 
 ## What's inside
-- ~2,000 procedural skyscrapers, every window lit by a single shader (no textures), anti-aliased in the distance
+- ~2,300 procedural skyscrapers + 3,000 suburbs, every window lit by a single shader (3 facade styles, TV flicker, RGB rooms), anti-aliased in the distance
 - Rain, lightning with thunder, wet streets with **real mirror reflections** and puddles
 - 1,400 street cars, 120 flying cars with light trails, an elevated monorail with a lit train
 - Neon blade signs (English + Japanese), giant animated LED screens, sweeping searchlights, a rooftop hologram, glowing spires
@@ -68,6 +68,11 @@ The task was simply: *"build a 3D city in the browser, you have one hour"* — a
 | 19:36 | Volumetric light cones under the avenue lamps, raindrops on the camera lens |
 | 19:37 | Storm cycles: rain density + wind gusts breathe, rain sound follows |
 | 19:38 | Taxis with roof signs, 60 buses with lit windows |
+| 19:38 | Neon edge lines on towers, RGB-LED windows, holographic text ring, zebra crossings |
+| 19:40 | Distant synthesised siren, 12 tall LED ad ribbons |
+| 19:41 | Endless suburbs: 3,000 more buildings to the horizon; fullscreen; fresh previews |
+| 19:42 | Lightning flashes light up the whole skyline |
+| 19:50 | ⏱ Hour over (60 minutes of work + 15 min crash pause added back) |
 
 (See the git history for every step.)
 
