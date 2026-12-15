@@ -824,6 +824,10 @@ function updateSigns(t) {
   holo.userData.core.rotation.y = t * 0.4; holo.userData.core.rotation.x = t * 0.25;
   holo.userData.r1.rotation.z = t * 0.6; holo.userData.r2.rotation.z = -t * 0.45;
   holo.userData.band.rotation.y = -t * 0.35;
+  // projection glitch: every ~7 s the hologram stutters, jitters sideways and flickers for a moment
+  const gp = (t % 7.3) / 7.3, glitch = gp > 0.93 ? 1 : 0;
+  holo.userData.core.position.x = glitch * Math.sin(t * 90) * 3; holo.userData.band.position.x = -glitch * Math.sin(t * 70) * 2;
+  holo.visible = !(glitch && Math.sin(t * 160) > 0.4);
 }
 
 // ---------------- flying cars: sky lanes at 3 altitudes, each car leaves a fading light trail ----------------
