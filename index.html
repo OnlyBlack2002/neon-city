@@ -527,6 +527,20 @@ const poolTex = (() => { const c = document.createElement("canvas"); c.width = 6
 const poolGeo = new THREE.PlaneGeometry(5, 12); poolGeo.rotateX(-Math.PI / 2); poolGeo.translate(0, 0.05, 8);
 const pools = new THREE.InstancedMesh(poolGeo, new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(0.5, 0.47, 0.42) }), CARS);
 pools.renderOrder = 2; scene.add(pools);
+const TAXI = Math.floor(CARS / 6);
+const taxis = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9, 0.35, 0.45), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.6, 0.2) }), TAXI);
+scene.add(taxis);
+// city buses with lit window strips
+const BUS = 60, busState = [];
+const busTex = (() => { const c = document.createElement("canvas"); c.width = 256; c.height = 32; const g = c.getContext("2d"); g.fillStyle = "#0b0e16"; g.fillRect(0, 0, 256, 32);
+  for (let x = 6; x < 250; x += 20) { g.fillStyle = Math.random() < 0.8 ? "#ffe8b0" : "#202636"; g.fillRect(x, 6, 15, 14); } g.fillStyle = "#4cf0a0"; g.fillRect(0, 25, 256, 4);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const busSide = new THREE.MeshBasicMaterial({ map: busTex, color: new THREE.Color(1.5, 1.5, 1.5) }), busDark = new THREE.MeshBasicMaterial({ color: 0x0b0e16 });
+const busGeo = new THREE.BoxGeometry(2.5, 3.2, 12); busGeo.translate(0, 1.7, 0);
+const buses = new THREE.InstancedMesh(busGeo, [busSide, busSide, busDark, busDark, busDark, busDark], BUS);
+for (let i = 0; i < BUS; i++) { const axis = rnd() < 0.5 ? 0 : 1, dir = rnd() < 0.5 ? 1 : -1, line = i < 14 ? 10 : Math.floor(rnd() * N);
+  busState.push({ axis: i < 14 ? 0 : axis, off: -HALF + line * CELL + ROAD / 2 + (dir > 0 ? 1 : -1) * ROAD * 0.25, pos: (rnd() - 0.5) * 2 * HALF, dir, speed: 9 + rnd() * 5 }); }
+scene.add(buses);
 const carState = [];
 for (let i = 0; i < CARS; i++) {
   const axis = rnd() < 0.5 ? 0 : 1;                                 // 0 = drives along z, 1 = along x
@@ -546,11 +560,17 @@ function updateCars(dt) {
     dummy.position.set(x, 0, z); dummy.rotation.set(0, ry, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
     cars.setMatrixAt(i, dummy.matrix);
     pools.setMatrixAt(i, dummy.matrix);
+    if (i < TAXI) { dummy.position.y = 1.5; dummy.updateMatrix(); taxis.setMatrixAt(i, dummy.matrix); dummy.position.y = 0; }
     const fx = Math.sin(ry), fz = Math.cos(ry);
     dummy.position.set(x + fx * 2.12, 0.75, z + fz * 2.12); dummy.updateMatrix(); heads.setMatrixAt(i, dummy.matrix);
     dummy.position.set(x - fx * 2.12, 0.8, z - fz * 2.12); dummy.updateMatrix(); tails.setMatrixAt(i, dummy.matrix);
   }
   cars.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = tails.instanceMatrix.needsUpdate = pools.instanceMatrix.needsUpdate = true;
+  taxis.instanceMatrix.needsUpdate = true;
+  for (let i = 0; i < BUS; i++) { const c = busState[i]; c.pos += c.dir * c.speed * dt; if (c.pos > HALF) c.pos -= 2 * HALF; if (c.pos < -HALF) c.pos += 2 * HALF;
+    const x = c.axis ? c.pos : c.off, z = c.axis ? c.off : c.pos; dummy.position.set(x, 0, z);
+    dummy.rotation.set(0, c.axis ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI), 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); buses.setMatrixAt(i, dummy.matrix); }
+  buses.instanceMatrix.needsUpdate = true;
 }
 
 // ---------------- flying drones / light particles above the city ----------------
