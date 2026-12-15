@@ -328,6 +328,18 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   const m4 = new THREE.Matrix4();
   pts.forEach((p, i) => { m4.makeTranslation(p[0], 0, p[1]); posts.setMatrixAt(i, m4); m4.makeTranslation(p[0], 7.1, p[1]); lampHeads.setMatrixAt(i, m4); });
   scene.add(posts, lampHeads);
+  // volumetric light cones under the avenue lamps (rain catches the light)
+  const avenue = pts.filter((p) => Math.abs(p[0] - RXS) < ROAD && Math.abs(p[1]) < HALF * 0.8);
+  const coneGeo = new THREE.ConeGeometry(3.2, 7, 18, 1, true); coneGeo.translate(0, -3.5, 0);
+  const coneMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+    vertexShader: `varying float vY; #include <fog_pars_vertex>
+      void main(){ vY = -position.y / 7.0; vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition; #include <fog_vertex> }`,
+    fragmentShader: `varying float vY; #include <fog_pars_fragment>
+      void main(){ gl_FragColor = vec4(vec3(1.0, 0.6, 0.25), (1.0 - vY) * 0.055); #include <fog_fragment> }` });
+  const cones = new THREE.InstancedMesh(coneGeo, coneMat, avenue.length);
+  avenue.forEach((p, i) => { m4.makeTranslation(p[0], 7.0, p[1]); cones.setMatrixAt(i, m4); });
+  scene.add(cones);
 }
 // traffic lights at every intersection: N-S and E-W phases alternate (red / amber / green)
 const tlights = { ns: [], ew: [] };
@@ -872,7 +884,7 @@ composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv);
     if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 60.0), 1.0); }` }));
-const bloom = new UnrealBloomPass(new THREE.Vector2(CAPTURE ? CW : innerWidth, CAPTURE ? CH : innerHeight), 0.85, 0.45, 0.32);
+const bloom = new UnrealBloomPass(new THREE.Vector2(CAPTURE ? CW : innerWidth, CAPTURE ? CH : innerHeight), 0.72, 0.45, 0.36);
 composer.addPass(bloom);
 const grade = new ShaderPass({
   uniforms: { tDiffuse: { value: null }, time: { value: 0 }, amount: { value: 0.0022 } },
